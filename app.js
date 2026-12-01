@@ -208,7 +208,7 @@ function emptyBox(title, desc) {
 
 function renderBeans() {
   const list = db.beans
-    .filter((b) => matches(query.beans, b.roastery, b.name, b.origin, b.variety, b.process, b.notes))
+    .filter((b) => matches(query.beans, b.roastery, b.name, b.origin, b.farm, b.variety, b.process, b.notes))
     .sort((a, b) => b.createdAt - a.createdAt);
   $('#beanList').innerHTML = list.length ? list.map((b) => `
     <article class="card">
@@ -217,7 +217,7 @@ function renderBeans() {
         <div class="card-title">${esc(b.name || b.origin || '이름 없는 원두')}</div>
       </div>
       <div class="tags">
-        ${[b.origin, b.variety, b.process].filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        ${[b.origin, b.farm, b.variety, b.process].filter(Boolean).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
       </div>
       ${b.roast != null ? `<div class="roast"><div class="roast-bar">${ROASTS.map((_, i) =>
         `<span style="${i <= b.roast ? `background:${roastColor(b.roast)}` : ''}"></span>`).join('')}</div>${ROASTS[b.roast]}</div>` : ''}
@@ -309,7 +309,7 @@ function journalCard(j) {
     <div class="jc-bean">
       <small>${esc(b?.roastery || '')}</small>
       <h3>${esc(b ? b.name || b.origin || '이름 없는 원두' : '원두 미지정')}</h3>
-      ${b ? `<p>${esc([b.origin, b.variety, b.process, b.roast != null && ROASTS[b.roast]].filter(Boolean).join(' · '))}</p>` : ''}
+      ${b ? `<p>${esc([b.origin, b.farm, b.variety, b.process, b.roast != null && ROASTS[b.roast]].filter(Boolean).join(' · '))}</p>` : ''}
     </div>
     ${r ? `<div class="jc-recipe"><span class="name">${esc(r.title)}</span>${recipeBits.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
     ${j.notes?.length ? `<div class="jc-section"><h4>컵노트</h4><div class="chips">${j.notes.map((n) => chip(n)).join('')}</div></div>` : ''}
@@ -457,7 +457,7 @@ function openBean(id) {
   beanEditing = b?.id || null;
   beanForm.reset();
   $('[data-title]', beanForm).textContent = b ? '원두 수정' : '새 원두';
-  if (b) ['roastery', 'name', 'variety', 'process', 'notes'].forEach((k) => (beanForm.elements[k].value = b[k] ?? ''));
+  if (b) ['roastery', 'name', 'farm', 'variety', 'process', 'notes'].forEach((k) => (beanForm.elements[k].value = b[k] ?? ''));
   const { country, region } = splitOrigin(b);
   beanForm.elements.country.value = country;
   beanForm.elements.region.value = region;
@@ -473,7 +473,7 @@ beanForm.addEventListener('submit', (e) => {
   const region = f.region.value.trim();
   const data = {
     roastery: f.roastery.value.trim(), name: f.name.value.trim(),
-    country, region, origin: [country, region].filter(Boolean).join(' '),
+    country, region, origin: [country, region].filter(Boolean).join(' '), farm: f.farm.value.trim(),
     variety: f.variety.value.trim(), process: f.process.value.trim(), roast: roastVal, notes: f.notes.value.trim(),
   };
   if (beanEditing) Object.assign(findBean(beanEditing), data);

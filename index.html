@@ -163,7 +163,15 @@
           <legend>분쇄도</legend>
           <div class="row-2">
             <label>그라인더 <input name="grinder" list="grinderList" placeholder="예: 코만단테" /></label>
-            <label><span>클릭 <span class="hint" id="clickUnit"></span></span><input name="clicks" type="number" step="1" min="0" inputmode="decimal" placeholder="24" /></label>
+            <div class="label">
+              <span>클릭 <span class="hint" id="clickUnit"></span></span>
+              <div class="click-range">
+                <input name="clicks" type="number" step="1" min="0" inputmode="decimal" placeholder="24" aria-label="클릭 (부터)" />
+                <span aria-hidden="true">~</span>
+                <input name="clicksMax" type="number" step="1" min="0" inputmode="decimal" placeholder="26" aria-label="클릭 (까지, 선택)" />
+              </div>
+              <span class="hint">한 값이면 오른쪽은 비워 두세요</span>
+            </div>
           </div>
         </fieldset>
         <fieldset>

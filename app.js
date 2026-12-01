@@ -135,8 +135,24 @@ function grinderStep(name) {
   return g && DECIMAL_GRINDERS.some((re) => re.test(g)) ? 0.1 : 1;
 }
 const stepFor = (r) => grinderStep(r?.grinder);
+/* 분쇄도는 범위(clicks ~ clicksMax)로 적을 수 있음. 두 값이 같거나 하나만 있으면 한 값 */
+function normGrind(a, b, step) {
+  a = roundStep(a, step);
+  b = roundStep(b, step);
+  if (a == null) [a, b] = [b, null];
+  if (a != null && b != null && b < a) [a, b] = [b, a];
+  if (b === a) b = null;
+  return { clicks: a, clicksMax: b };
+}
+function clicksText(r) {
+  if (r?.clicks == null) return '–';
+  const step = stepFor(r);
+  return r.clicksMax != null && r.clicksMax !== r.clicks
+    ? `${fmtClicks(r.clicks, step)}~${fmtClicks(r.clicksMax, step)}`
+    : fmtClicks(r.clicks, step);
+}
 function grindText(r) {
-  return r.clicks != null ? `${fmtClicks(r.clicks, stepFor(r))}클릭` : '';
+  return r.clicks != null ? `${clicksText(r)}클릭` : '';
 }
 function serveBadge(r) {
   const ice = r?.serve === 'ice';
@@ -658,18 +674,22 @@ recipeForm.elements.ice.addEventListener('change', (e) => {
 function updateGrind() {
   const f = recipeForm.elements;
   const step = grinderStep(f.grinder.value);
-  f.clicks.step = step;
+  f.clicks.step = f.clicksMax.step = step;
   f.clicks.placeholder = step < 1 ? '6.3' : '24';
+  f.clicksMax.placeholder = step < 1 ? '6.5' : '26';
   $('#clickUnit').textContent = step < 1 ? '(0.1 단위)' : '';
 }
 function roundClicks() {
   const f = recipeForm.elements;
   const step = grinderStep(f.grinder.value);
-  if (f.clicks.value !== '') f.clicks.value = fmtClicks(roundStep(num(f.clicks.value), step), step);
+  [f.clicks, f.clicksMax].forEach((inp) => {
+    if (inp.value !== '') inp.value = fmtClicks(roundStep(num(inp.value), step), step);
+  });
 }
 recipeForm.elements.grinder.addEventListener('input', updateGrind);
 recipeForm.elements.grinder.addEventListener('change', roundClicks);
 recipeForm.elements.clicks.addEventListener('change', roundClicks);
+recipeForm.elements.clicksMax.addEventListener('change', roundClicks);
 
 function openRecipe(id) {
   const r = id ? findRecipe(id) : null;
@@ -685,6 +705,7 @@ function openRecipe(id) {
   paintSteps();
   paintSwitchMode();
   if (r?.clicks != null) f.clicks.value = fmtClicks(r.clicks, stepFor(r));
+  f.clicksMax.value = r?.clicksMax != null && r.clicksMax !== r.clicks ? fmtClicks(r.clicksMax, stepFor(r)) : '';
   updateRatio();
   updateGrind();
   recipeDialog.showModal();
@@ -707,7 +728,7 @@ recipeForm.addEventListener('submit', (e) => {
     title: f.title.value.trim(), serve: serveVal, ice: serveVal === 'ice' ? roundStep(num(f.ice.value), 10) : null,
     beanId: f.beanId.value || null, dripper: f.dripper.value.trim(),
     dose: num(f.dose.value), water: num(f.water.value), time: normTime(f.time.value), temp: num(f.temp.value),
-    grinder: f.grinder.value.trim(), clicks: roundStep(num(f.clicks.value), grinderStep(f.grinder.value)),
+    grinder: f.grinder.value.trim(), ...normGrind(num(f.clicks.value), num(f.clicksMax.value), grinderStep(f.grinder.value)),
     steps, memo: f.memo.value.trim(),
   };
   // 이전 버전의 μm·클릭 단위 값 정리
@@ -1058,29 +1079,36 @@ function renderRecipeView() {
 }
 /* 전체화면 분쇄도 카드: 누르면 클릭 수정 */
 function grindStatView(r) {
-  return `<small>분쇄도 <em>눌러서 수정</em></small><b>${fmtClicks(r.clicks, stepFor(r))}<span>클릭</span></b>
+  return `<small>분쇄도 <em>눌러서 수정</em></small><b>${clicksText(r)}<span>클릭</span></b>
     <div class="sub2">${esc(r.grinder || '그라인더 미지정')}</div>`;
 }
 let grindDraft = null;
 function openGrindEdit() {
   const r = findRecipe(currentRecipe);
   if (!r || grindDraft) return;
-  grindDraft = { clicks: r.clicks ?? 0, step: stepFor(r) };
+  grindDraft = { step: stepFor(r) };
   const el = $('#grindStat');
   el.classList.add('editing');
+  // 두 칸(부터 · 까지). 같은 값이면 저장할 때 한 값으로 합쳐짐
+  const row = (id, label) => `
+    <div class="ge-row">
+      <span class="ge-label">${label}</span>
+      <button type="button" data-ge="-1" data-for="${id}" aria-label="${label} 한 단계 곱게">−</button>
+      <input type="number" min="0" step="${grindDraft.step}" id="${id}" aria-label="${label} 클릭" />
+      <button type="button" data-ge="1" data-for="${id}" aria-label="${label} 한 단계 굵게">+</button>
+      <span class="ge-unit">클릭</span>
+    </div>`;
   el.innerHTML = `
     <small>분쇄도 · ${esc(r.grinder || '그라인더 미지정')}</small>
-    <div class="ge-row">
-      <button type="button" data-ge="-1" aria-label="한 단계 곱게">−</button>
-      <input type="number" min="0" step="${grindDraft.step}" id="geClicks" aria-label="클릭" />
-      <button type="button" data-ge="1" aria-label="한 단계 굵게">+</button>
-      <span class="ge-unit">클릭</span>
-    </div>
+    ${row('geClicks', '부터')}
+    ${row('geClicksMax', '까지')}
+    <div class="ge-hint">두 값이 같으면 한 값으로 저장돼요</div>
     <div class="ge-btns">
       <button type="button" data-ge="cancel">취소</button>
       <button type="button" data-ge="save" class="go">저장</button>
     </div>`;
-  $('#geClicks').value = fmtClicks(grindDraft.clicks, grindDraft.step);
+  $('#geClicks').value = fmtClicks(r.clicks ?? 0, grindDraft.step);
+  $('#geClicksMax').value = fmtClicks(r.clicksMax ?? r.clicks ?? 0, grindDraft.step);
   $('#geClicks').focus();
 }
 function closeGrindEdit() {
@@ -1100,12 +1128,12 @@ $('#rvContent').addEventListener('click', (e) => {
   if (act === 'cancel') return closeGrindEdit();
   if (act === 'save') {
     const r = findRecipe(currentRecipe);
-    r.clicks = roundStep(num($('#geClicks').value), d.step);
+    Object.assign(r, normGrind(num($('#geClicks').value), num($('#geClicksMax').value), d.step));
     save(); renderAll(); closeGrindEdit(); toast('분쇄도를 수정했어요');
     return;
   }
-  d.clicks = Math.max(0, roundStep((num($('#geClicks').value) ?? 0) + +act * d.step, d.step));
-  $('#geClicks').value = fmtClicks(d.clicks, d.step);
+  const inp = $('#' + e.target.closest('[data-ge]').dataset.for);
+  inp.value = fmtClicks(Math.max(0, roundStep((num(inp.value) ?? 0) + +act * d.step, d.step)), d.step);
 });
 $('#rvContent').addEventListener('keydown', (e) => {
   if (e.target.id === 'grindStat' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openGrindEdit(); }

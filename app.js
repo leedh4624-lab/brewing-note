@@ -48,6 +48,9 @@ const today = () => {
 };
 
 /* ---------- 저장소 ---------- */
+/* 데이터는 이 브라우저(localStorage)에 먼저 저장하고,
+   claude.ai 에서 열었을 때는 내 계정 저장소에도 동기화해서 PC · 아이패드에서 같이 봄 (아래 '클라우드 동기화') */
+let seededNow = false;
 let db = load();
 
 function load() {
@@ -55,6 +58,7 @@ function load() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) return normalize(JSON.parse(raw));
   } catch (e) { /* 저장소 접근 불가 → 샘플로 시작 */ }
+  seededNow = true;
   return seed();
 }
 function normalize(d) {
@@ -65,8 +69,12 @@ function normalize(d) {
   };
 }
 function save() {
+  saveLocal(true);
+  if (cloud.col) schedulePush();
+}
+function saveLocal(warn) {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
-  catch (e) { toast('저장에 실패했어요. 브라우저 저장공간을 확인해주세요.'); }
+  catch (e) { if (warn && !cloud.col) toast('저장에 실패했어요. 브라우저 저장공간을 확인해주세요.'); }
 }
 function seed() {
   const b = { id: uid(), roastery: '샘플 로스터스', name: '에티오피아 구지 함벨라', origin: '에티오피아 구지', variety: '에어룸', process: '워시드', roast: 1, notes: '자스민, 레몬, 복숭아. 로스팅 후 7일차부터 맛이 열림.', createdAt: Date.now() };
@@ -903,8 +911,8 @@ function openDetail(id) {
   if (!detailDialog.open) detailDialog.showModal();
 }
 $('#detailEdit').addEventListener('click', () => openJournal(detailId));
-$('#detailDelete').addEventListener('click', () => {
-  if (!confirm('이 기록을 삭제할까요?')) return;
+$('#detailDelete').addEventListener('click', async () => {
+  if (!(await ask('이 기록을 삭제할까요?', '삭제'))) return;
   db.journals = db.journals.filter((j) => j.id !== detailId);
   save(); renderAll(); detailDialog.close(); toast('기록을 삭제했어요');
 });
@@ -945,8 +953,7 @@ async function exportPng(id) {
   const j = db.journals.find((x) => x.id === id);
   const canvas = await capture(j);
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
-  download(blob, `${fileBase(j)}.png`);
-  toast('사진으로 저장했어요');
+  if (await download(blob, `${fileBase(j)}.png`)) toast('사진으로 저장했어요');
 }
 async function exportPdf(ids, filename) {
   if (!window.jspdf) throw new Error('jsPDF 로드 실패');
@@ -964,10 +971,19 @@ async function exportPdf(ids, filename) {
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pw - w) / 2, m, w, h);
   }
   const first = db.journals.find((x) => x.id === ids[0]);
-  pdf.save(filename || `${fileBase(first)}.pdf`);
-  toast('PDF로 저장했어요');
+  if (await download(pdf.output('blob'), filename || `${fileBase(first)}.pdf`)) toast('PDF로 저장했어요');
 }
-function download(blob, name) {
+/* 파일 저장: claude.ai 에서는 downloads 기능으로(저장 확인창이 뜸), 내 컴퓨터에서 열면 일반 다운로드 */
+async function download(blob, name) {
+  const dl = await cap('downloads');
+  if (dl) {
+    try { await dl.save({ filename: name, data: blob }); return true; }
+    catch (e) {
+      if (e?.code !== 'declined') toast('파일을 저장하지 못했어요');
+      return false;
+    }
+  }
+  if (window.claude?.use) { toast('이 화면에서는 파일을 저장할 수 없어요'); return false; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -1145,8 +1161,8 @@ $('#rvJournal').addEventListener('click', () => {
   const r = findRecipe(currentRecipe);
   openJournal(null, { recipeId: r.id, beanId: r.beanId });
 });
-$('#rvDelete').addEventListener('click', () => {
-  if (!confirm('이 레시피를 삭제할까요?\n(이미 남긴 일기에는 레시피 내용이 그대로 남아요)')) return;
+$('#rvDelete').addEventListener('click', async () => {
+  if (!(await ask('이 레시피를 삭제할까요?\n이미 남긴 일기에는 레시피 내용이 그대로 남아요.', '삭제'))) return;
   db.recipes = db.recipes.filter((r) => r.id !== currentRecipe);
   save(); closeRecipeView(); renderAll(); toast('레시피를 삭제했어요');
 });
@@ -1174,10 +1190,12 @@ document.addEventListener('click', (e) => {
   else if (d.editBean) openBean(d.editBean);
   else if (d.delBean) {
     const used = db.recipes.filter((r) => r.beanId === d.delBean).length;
-    if (!confirm(`이 원두를 삭제할까요?${used ? `\n이 원두를 쓰는 레시피 ${used}개는 '원두 미지정'이 돼요.` : ''}`)) return;
-    db.beans = db.beans.filter((b) => b.id !== d.delBean);
-    db.recipes.forEach((r) => { if (r.beanId === d.delBean) r.beanId = null; });
-    save(); renderAll(); toast('원두를 삭제했어요');
+    ask(`이 원두를 삭제할까요?${used ? `\n이 원두를 쓰는 레시피 ${used}개는 '원두 미지정'이 돼요.` : ''}`, '삭제').then((ok) => {
+      if (!ok) return;
+      db.beans = db.beans.filter((b) => b.id !== d.delBean);
+      db.recipes.forEach((r) => { if (r.beanId === d.delBean) r.beanId = null; });
+      save(); renderAll(); toast('원두를 삭제했어요');
+    });
   }
   else if (d.openRecipe) openRecipeView(d.openRecipe);
   else if (d.openJournal) openDetail(d.openJournal);
@@ -1187,10 +1205,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- 백업 / 불러오기 ---------- */
-$('#backupBtn').addEventListener('click', () => {
+$('#backupBtn').addEventListener('click', async () => {
   const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
-  download(blob, `brewingnote_backup_${today()}.json`);
-  toast('백업 파일을 저장했어요');
+  if (await download(blob, `brewingnote_backup_${today()}.json`)) toast('백업 파일을 저장했어요');
 });
 $('#importInput').addEventListener('change', async (e) => {
   const file = e.target.files[0];
@@ -1200,7 +1217,7 @@ $('#importInput').addEventListener('change', async (e) => {
     const data = normalize(JSON.parse(await file.text()));
     const count = data.beans.length + data.recipes.length + data.journals.length;
     if (!count) return toast('불러올 데이터가 없는 파일이에요');
-    if (!confirm(`원두 ${data.beans.length} · 레시피 ${data.recipes.length} · 기록 ${data.journals.length}개를 불러옵니다.\n현재 데이터는 백업 내용으로 바뀌어요. 계속할까요?`)) return;
+    if (!(await ask(`원두 ${data.beans.length} · 레시피 ${data.recipes.length} · 기록 ${data.journals.length}개를 불러옵니다.\n현재 데이터는 백업 내용으로 바뀌어요. 계속할까요?`, '불러오기'))) return;
     db = data;
     save(); renderAll(); toast('백업을 불러왔어요');
   } catch (err) {
@@ -1218,8 +1235,310 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
 }
 
+/* ---------- 확인 창 (claude.ai 에서는 브라우저 confirm 창이 막혀 있어서 직접 만든 창 사용) ---------- */
+let askResolve = null;
+function ask(msg, okLabel = '확인') {
+  const d = $('#askDialog');
+  if (askResolve) finishAsk(false);
+  $('#askMsg').textContent = msg;
+  $('#askOk').textContent = okLabel;
+  d.showModal();
+  $('#askCancel').focus();
+  return new Promise((res) => { askResolve = res; });
+}
+function finishAsk(ok) {
+  const res = askResolve;
+  askResolve = null;
+  const d = $('#askDialog');
+  if (d.open) d.close();
+  res?.(ok);
+}
+$('#askOk').addEventListener('click', (e) => { e.preventDefault(); finishAsk(true); });
+$('#askCancel').addEventListener('click', (e) => { e.preventDefault(); finishAsk(false); });
+$('#askDialog').addEventListener('close', () => { if (askResolve) finishAsk(false); }); // Esc · 바깥 클릭 = 취소
+
+/* ---------- 클라우드 동기화 (claude.ai 에서 열었을 때만) ----------
+   항목 하나 = 문서 하나 (data/users/<내 id>/<b|r|j>_<항목 id>) — 내 계정에서만 읽고 쓸 수 있는 개인 저장소.
+   base = 마지막으로 서버와 맞춰진 상태. 내 기기에서 바뀐 것(local ≠ base)은 올리고,
+   다른 기기에서 바뀐 것(remote ≠ base)은 받아옴. 둘 다 바뀌었으면 내 기기 쪽을 우선. */
+function cap(name) {
+  if (!window.claude?.use) return Promise.resolve(null);
+  return window.claude.use(name).catch(() => null);
+}
+const KINDS = ['beans', 'recipes', 'journals'];
+const cloud = { col: null, uid: null, base: new Map(), ready: false, pushing: false, again: false, timer: null, retry: null };
+const docKey = (kind, id) => `${kind[0]}_${String(id).replace(/[^A-Za-z0-9_\-.~:@+]/g, '_')}`.slice(0, 190);
+const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map((kk) => [kk, x[kk]])) : x));
+function localMap() {
+  const m = new Map();
+  KINDS.forEach((kind) => db[kind].forEach((item) => m.set(docKey(kind, item.id), { kind, s: stable(item) })));
+  return m;
+}
+const baseKey = () => `brewnote:base:${cloud.uid}`;
+function saveBase() {
+  try { localStorage.setItem(baseKey(), JSON.stringify(Object.fromEntries(cloud.base))); } catch (e) {}
+}
+function loadBase() {
+  try {
+    const raw = localStorage.getItem(baseKey());
+    if (raw) return new Map(Object.entries(JSON.parse(raw)));
+  } catch (e) {}
+  return null;
+}
+function hasLocalChanges() {
+  const local = localMap();
+  if ([...cloud.base.keys()].some((k) => !local.has(k))) return true;
+  return [...local].some(([k, v]) => cloud.base.get(k) !== v.s);
+}
+
+const SYNC_TEXT = {
+  local: ['이 기기에만 저장', '배포된 사이트 주소로 열면 다른 기기와 동기화돼요'],
+  login: ['비밀번호 필요', '눌러서 동기화 비밀번호를 입력해 주세요. 그동안 바꾼 내용은 이 기기에 저장돼 있어요.'],
+  loading: ['불러오는 중…', ''],
+  saving: ['저장 중…', ''],
+  ok: ['동기화됨', 'PC · 아이패드에서 같은 데이터를 볼 수 있어요'],
+  slow: ['연결 확인 중', '서버에 아직 연결되지 않았어요. 이 기기에는 저장되고, 연결되면 올라가요.'],
+  error: ['동기화 안 됨', '서버에 저장하지 못했어요. 이 기기에는 저장돼 있고, 눌러서 다시 시도할 수 있어요.'],
+  nocloud: ['이 기기에만 저장', '로그인한 상태에서 열어야 다른 기기와 동기화돼요'],
+};
+function setSync(state) {
+  const el = $('#syncState');
+  el.hidden = false;
+  el.dataset.state = state;
+  el.textContent = SYNC_TEXT[state][0];
+  el.title = SYNC_TEXT[state][1];
+}
+$('#syncState').addEventListener('click', async () => {
+  if ($('#syncState').dataset.state === 'login') {
+    if (!(await unlockServer(false))) return;
+    if (cloud.col) { schedulePush(0); window.dispatchEvent(new Event('focus')); }
+    else initServer();
+  } else if (cloud.col && cloud.ready) schedulePush(0);
+});
+
+function schedulePush(delay = 500) {
+  if (!cloud.ready) return;
+  clearTimeout(cloud.timer);
+  clearTimeout(cloud.retry);
+  setSync('saving');
+  cloud.timer = setTimeout(push, delay);
+}
+async function push() {
+  if (cloud.pushing) { cloud.again = true; return; }
+  cloud.pushing = true;
+  try {
+    do {
+      cloud.again = false;
+      const local = localMap();
+      for (const [key, v] of local) {
+        if (cloud.base.get(key) === v.s) continue;
+        await cloud.col.doc(key).set({ kind: v.kind, item: JSON.parse(v.s) });
+        cloud.base.set(key, v.s);
+      }
+      for (const key of [...cloud.base.keys()]) {
+        if (local.has(key)) continue;
+        await cloud.col.doc(key).delete();
+        cloud.base.delete(key);
+      }
+      saveBase();
+    } while (cloud.again);
+    setSync('ok');
+  } catch (e) {
+    console.error('sync', e);
+    saveBase();
+    if (e?.code === 'quota_exceeded') toast('저장 공간이 가득 찼어요. 오래된 기록을 지운 뒤 다시 저장해주세요.');
+    setSync(e?.code === 'login' ? 'login' : 'error');
+    // 일시적인 문제면 잠시 후 한 번 더
+    if (e?.code === 'unavailable' || e?.code === 'resource_exhausted') {
+      cloud.retry = setTimeout(() => schedulePush(0), 4000 + Math.random() * 3000);
+    }
+  } finally {
+    cloud.pushing = false;
+  }
+}
+function applyRemote(snap) {
+  const remote = new Map();
+  snap.docs.forEach((d) => {
+    const body = d.data();
+    if (body && KINDS.includes(body.kind) && body.item && body.item.id != null) remote.set(d.id, { kind: body.kind, s: stable(body.item) });
+  });
+  const local = localMap();
+  let changed = false;
+  for (const key of new Set([...remote.keys(), ...cloud.base.keys()])) {
+    const r = remote.get(key), b = cloud.base.get(key), l = local.get(key);
+    const rs = r?.s, ls = l?.s;
+    if (rs === b) continue;            // 서버 쪽 변화 없음
+    if (ls === rs) {                   // 이미 같은 내용 (내가 방금 올린 것 등)
+      if (rs === undefined) cloud.base.delete(key); else cloud.base.set(key, rs);
+      continue;
+    }
+    if (ls !== b) continue;            // 양쪽 다 바뀜 → 내 기기 쪽 유지 (곧 올라감)
+    // 다른 기기에서 바뀐 것 → 반영
+    const kind = (r || l).kind;
+    const list = db[kind];
+    const id = JSON.parse(rs ?? ls).id;
+    const i = list.findIndex((x) => x.id === id);
+    if (rs === undefined) { if (i >= 0) list.splice(i, 1); cloud.base.delete(key); }
+    else {
+      const item = JSON.parse(rs);
+      if (i >= 0) list[i] = item; else list.push(item);
+      cloud.base.set(key, rs);
+    }
+    changed = true;
+  }
+  saveBase();
+  if (changed) { saveLocal(); renderAll(); }
+  if (!snap.metadata.fromCache && !cloud.ready) {
+    cloud.ready = true;
+    clearTimeout(cloud.slowTimer);
+  }
+  if (cloud.ready) {
+    if (hasLocalChanges()) schedulePush(0);
+    else if (!cloud.pushing && $('#syncState').dataset.state !== 'saving') setSync('ok');
+  }
+}
+/* 저장소 선택: claude.ai → claude.ai 저장소 / Cloudflare 사이트 → /api/items (D1) / 파일로 열면 → 이 기기에만 */
+async function initCloud() {
+  if (window.claude?.use) return initClaude();
+  if (/^https?:$/.test(location.protocol) && (await initServer())) return;
+  setSync('local');
+}
+function startSync(uid, col) {
+  cloud.uid = uid;
+  cloud.col = col;
+  // 처음 연 기기: 샘플 데이터는 서버에 올리지 않음(서버에 없으면 지워짐). 원래 쓰던 데이터가 있으면 올림.
+  const saved = loadBase();
+  if (saved) cloud.base = saved;
+  else if (seededNow) cloud.base = new Map([...localMap()].map(([k, v]) => [k, v.s]));
+  cloud.slowTimer = setTimeout(() => { if (!cloud.ready) setSync('slow'); }, 10000);
+  cloud.col.onSnapshot(applyRemote, (e) => { console.error('sync', e); setSync(e?.code === 'login' ? 'login' : 'error'); });
+}
+async function initClaude() {
+  setSync('loading');
+  const [store, user] = await Promise.all([cap('db'), cap('user')]);
+  const id = await user?.id?.().catch(() => null);
+  if (!store || !id) { setSync('nocloud'); return; }
+  startSync(id, store.collection(`data/users/${id}`));
+}
+
+/* Cloudflare Pages: functions/api/items.js 가 D1 에 저장. 비밀번호(x-brew-key)가 맞아야 읽고 씀.
+   비밀번호는 기기마다 한 번 입력하면 이 브라우저에 기억됨 */
+const KEY_STORE = 'brewnote:key';
+const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; } };
+async function serverApi(method, body, key = getKey()) {
+  let res;
+  try {
+    res = await fetch('/api/items', {
+      method,
+      credentials: 'same-origin',
+      redirect: 'manual',
+      cache: 'no-store',
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'x-brew-key': key } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) { throw { code: 'unavailable', message: String(e) }; }
+  if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) throw { code: 'login', message: `HTTP ${res.status}` };
+  if (res.status === 404) throw { code: 'no_api', message: 'HTTP 404' };
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw { code: res.status >= 500 || !data ? 'unavailable' : 'invalid_argument', message: data?.error || `HTTP ${res.status}` };
+  return data;
+}
+/* 비밀번호 입력 창. 서버에 맞는지 확인하고 맞으면 저장 → true, '나중에' → false */
+let keyResolve = null;
+function unlockServer(wrong) {
+  const d = $('#keyDialog');
+  $('#keyErr').hidden = !wrong;
+  $('#keyInput').value = '';
+  if (!d.open) d.showModal();
+  $('#keyInput').focus();
+  return new Promise((res) => { keyResolve = res; });
+}
+function finishKey(ok) {
+  const res = keyResolve;
+  keyResolve = null;
+  if ($('#keyDialog').open) $('#keyDialog').close();
+  res?.(ok);
+}
+$('#keyForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = $('#keyInput').value;
+  if (!key) return;
+  const btn = $('#keyOk');
+  btn.disabled = true;
+  try {
+    await serverApi('GET', null, key);
+    try { localStorage.setItem(KEY_STORE, key); } catch (err) {}
+    finishKey(true);
+  } catch (err) {
+    if (err.code === 'login') { $('#keyErr').hidden = false; $('#keyInput').select(); }
+    else toast('서버에 연결하지 못했어요. 잠시 후 다시 시도해주세요.');
+  } finally { btn.disabled = false; }
+});
+$('#keyCancel').addEventListener('click', () => finishKey(false));
+$('#keyDialog').addEventListener('close', () => { if (keyResolve) finishKey(false); });
+
+async function initServer() {
+  setSync('loading');
+  let first;
+  try { first = await serverApi('GET'); }
+  catch (e) {
+    if (e.code === 'login') {
+      // 처음 연 기기거나 비밀번호가 바뀜 → 입력 받기
+      setSync('login');
+      if (!(await unlockServer(!!getKey()))) return true;
+      setSync('loading');
+      try { first = await serverApi('GET'); } catch (e2) { setSync(e2.code === 'login' ? 'login' : 'error'); return true; }
+    } else {
+      if (e.code !== 'no_api') console.error('sync', e);
+      return false; // API 가 없는 곳(일반 웹서버 등) → 이 기기에만 저장
+    }
+  }
+  if (!Array.isArray(first.items)) return false;
+  let next = null, onError = null, inflight = 0, seq = 0, soon = null;
+  const deliver = (items) => next?.({
+    docs: items.map((it) => ({ id: it.key, data: () => ({ kind: it.kind, item: it.item }) })),
+    metadata: { fromCache: false, hasPendingWrites: false },
+  });
+  const poll = async () => {
+    if (document.hidden || !next) return;
+    const started = seq;
+    try {
+      const { items } = await serverApi('GET');
+      // 읽는 동안 내가 뭔가 올렸으면 이 결과는 낡았을 수 있음 → 버리고 조금 뒤 다시 읽기
+      if (inflight || seq !== started) { refreshSoon(); return; }
+      deliver(items);
+    } catch (e) {
+      if (e.code === 'login') onError?.(e);
+    }
+  };
+  const refreshSoon = () => { clearTimeout(soon); soon = setTimeout(poll, 400); };
+  const write = async (body) => {
+    inflight++; seq++;
+    try { await serverApi('POST', body); }
+    finally { inflight--; refreshSoon(); }
+  };
+  startSync('cf', {
+    doc: (key) => ({
+      set: (data) => write({ set: [{ key, kind: data.kind, item: data.item }] }),
+      delete: () => write({ del: [key] }),
+    }),
+    onSnapshot(fn, err) {
+      next = fn; onError = err;
+      deliver(first.items);
+      // 다른 기기에서 바꾼 것 받아오기: 화면을 보고 있을 때 15초마다 + 앱으로 돌아왔을 때 바로
+      setInterval(poll, 15000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+      window.addEventListener('focus', poll);
+      return () => {};
+    },
+  });
+  return true;
+}
+
 /* ---------- 시작 ---------- */
 renderAll();
+initCloud();
 try {
   const saved = localStorage.getItem('brewnote:tab');
   if (saved && $(`[data-tab="${saved}"]`)) showTab(saved);

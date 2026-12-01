@@ -20,6 +20,7 @@
         <button class="tab" data-tab="journal" role="tab">Log</button>
       </nav>
       <div class="topbar-actions">
+        <button type="button" class="sync" id="syncState" hidden></button>
         <button class="icon-btn" id="backupBtn" title="백업 파일 저장">백업</button>
         <label class="icon-btn" title="백업 파일 불러오기">불러오기
           <input type="file" id="importInput" accept="application/json" hidden />
@@ -254,6 +255,33 @@
     </div>
     <div class="rv-content" id="rvContent"></div>
   </div>
+
+  <!-- 확인 창 -->
+  <dialog class="modal ask-modal" id="askDialog">
+    <form method="dialog" class="ask-form">
+      <p class="ask-msg" id="askMsg"></p>
+      <div class="ask-foot">
+        <button type="submit" class="btn ghost" value="cancel" id="askCancel">취소</button>
+        <button type="submit" class="btn primary" value="ok" id="askOk">확인</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 동기화 비밀번호 -->
+  <dialog class="modal ask-modal" id="keyDialog">
+    <form class="ask-form" id="keyForm">
+      <div class="key-head">
+        <h2>동기화 비밀번호</h2>
+        <p class="sub">PC와 아이패드에서 같은 데이터를 보려면 비밀번호를 입력해 주세요. 이 기기에서는 한 번만 입력하면 돼요.</p>
+      </div>
+      <input type="password" id="keyInput" autocomplete="current-password" aria-label="동기화 비밀번호" />
+      <p class="key-err" id="keyErr" hidden>비밀번호가 맞지 않아요. 다시 확인해 주세요.</p>
+      <div class="ask-foot">
+        <button type="button" class="btn ghost" id="keyCancel">나중에</button>
+        <button type="submit" class="btn primary" id="keyOk">확인</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="export-stage" id="exportStage" aria-hidden="true"></div>
   <div class="toast" id="toast" role="status"></div>

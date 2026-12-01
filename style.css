@@ -55,6 +55,31 @@ h1, h2, h3, p { margin: 0; }
 }
 .icon-btn:hover { color: var(--ink); border-color: var(--muted); }
 
+/* 동기화 상태 */
+.topbar-actions { align-items: center; }
+.sync {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent;
+  font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 4px; cursor: default; white-space: nowrap;
+}
+.sync::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line); flex: none; }
+.sync[data-state="ok"]::before { background: #4f8a5b; }
+.sync[data-state="saving"]::before, .sync[data-state="loading"]::before { background: #d39a2c; animation: syncPulse 1s ease-in-out infinite; }
+.sync[data-state="slow"]::before { background: #d39a2c; }
+.sync[data-state="error"] { color: var(--danger); cursor: pointer; }
+.sync[data-state="error"]::before { background: var(--danger); }
+@keyframes syncPulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .sync::before { animation: none !important; } }
+
+/* 확인 창 */
+.ask-modal { width: min(380px, calc(100vw - 32px)); }
+.ask-form { padding: 22px 22px 16px; display: flex; flex-direction: column; gap: 18px; }
+.ask-msg { white-space: pre-line; font-size: 15px; line-height: 1.6; }
+.ask-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.key-head { display: flex; flex-direction: column; gap: 6px; }
+.key-head h2 { font-size: 18px; letter-spacing: -.02em; }
+.key-head .sub { font-size: 14px; color: var(--muted); }
+.key-err { color: var(--danger); font-size: 13px; font-weight: 600; margin: -8px 0 0; }
+
 /* ---------- 레이아웃 ---------- */
 .container { max-width: 1120px; margin: 0 auto; padding: 28px 16px 80px; }
 .view { display: none; }

@@ -62,14 +62,7 @@ function normalize(d) {
     beans: Array.isArray(d?.beans) ? d.beans : [],
     recipes: Array.isArray(d?.recipes) ? d.recipes : [],
     journals: Array.isArray(d?.journals) ? d.journals : [],
-    grinders: normalizeGrinders(d),
   };
-}
-function normalizeGrinders(d) {
-  const out = { ...(d?.grinders && typeof d.grinders === 'object' ? d.grinders : {}) };
-  // 이전 버전의 grinderRates(이름 → μm) 이전
-  Object.entries(d?.grinderRates || {}).forEach(([k, v]) => { out[k] = { rate: v, ...out[k] }; });
-  return out;
 }
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
@@ -79,7 +72,7 @@ function seed() {
   const b = { id: uid(), roastery: '샘플 로스터스', name: '에티오피아 구지 함벨라', origin: '에티오피아 구지', variety: '에어룸', process: '워시드', roast: 1, notes: '자스민, 레몬, 복숭아. 로스팅 후 7일차부터 맛이 열림.', createdAt: Date.now() };
   const r = {
     id: uid(), title: '아침용 V60 3푸어', beanId: b.id, dripper: 'V60 02', dose: 15, water: 240, time: '2:40', temp: 93,
-    grinder: '코만단테 C40', clicks: 24, clickStep: 1, umPerClick: 30, umMin: 710, umMax: 740,
+    grinder: '코만단테 C40', clicks: 24,
     steps: [{ t: '0:00', w: 40, note: '뜸들이기, 가볍게 스월' }, { t: '0:40', w: 140, note: '중앙에서 원 그리며' }, { t: '1:20', w: 240, note: '천천히 마무리' }],
     memo: '린싱은 충분히. 드로다운 2:40 전후면 OK.', createdAt: Date.now(),
   };
@@ -90,7 +83,7 @@ function seed() {
     feature: '식을수록 단맛이 올라오고 복숭아 느낌이 또렷해짐. 깔끔한 티 같은 질감.',
     feedback: '산미가 살짝 날카로움 → 다음엔 1클릭 곱게, 물온도 94도로.', createdAt: Date.now(),
   };
-  const d = { beans: [b], recipes: [r], journals: [j], grinders: {} };
+  const d = { beans: [b], recipes: [r], journals: [j] };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(d)); } catch (e) {}
   return d;
 }
@@ -115,54 +108,31 @@ function fmtSec(s) {
   s = Math.max(0, Math.floor(s));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
-/* 그라인더 기본값: 1클릭(1눈금)당 대략적인 μm, 클릭 단위 (제조사 공개값 기준 근사치) */
-const GRINDERS = [
-  [/코만단테|comandante/i, 30, 1],
-  [/k-?ultra/i, 200, 0.1], // 다이얼 숫자 표기: 1.0 = 10클릭 × 20μm
-  [/k-?max|k-?plus/i, 22, 1],
-  [/jx-?pro/i, 12.5, 1],
-  [/j-?max/i, 8.8, 1],
-  [/zp6/i, null, 0.1],
-  [/ek\s?43/i, null, 0.1],
-  [/킨우|kinu/i, null, 0.1],
+/* 그라인더별 클릭 단위: 다이얼 숫자로 적는 그라인더는 소수 1자리, 나머지는 정수 */
+const DECIMAL_GRINDERS = [
+  /k-?ultra|k-?max|k-?plus|k-?pro|zp6|q2/i, // 1Zpresso K 시리즈 · ZP6 · Q2
+  /ek\s?43|ek\s?omnia/i,
+  /킨우|kinu/i,
+  /오드|\bode\b/i,
+  /라곰|lagom/i,
 ];
-const CLICK_STEPS = [[1, '정수 (24)'], [0.5, '0.5 단위 (6.5)'], [0.1, '소수 1자리 (6.3)'], [0.01, '소수 2자리 (6.25)']];
 const decimals = (step) => (String(step).split('.')[1] || '').length;
 const roundStep = (v, step = 1) => (v == null ? null : +(Math.round(v / step) * step).toFixed(decimals(step)));
 function fmtClicks(v, step = 1) {
   if (v == null) return '–';
   return step < 1 ? v.toFixed(decimals(step)) : String(v);
 }
-function grinderInfo(name) {
+function grinderStep(name) {
   const g = (name || '').trim();
-  const saved = db.grinders[g] || {};
-  const b = GRINDERS.find(([re]) => re.test(g));
-  return { rate: saved.rate ?? b?.[1] ?? null, step: saved.step ?? b?.[2] ?? 1 };
+  return g && DECIMAL_GRINDERS.some((re) => re.test(g)) ? 0.1 : 1;
 }
-function rateFor(name, custom) {
-  return custom || grinderInfo(name).rate;
-}
-function stepFor(r) {
-  return r?.clickStep || grinderInfo(r?.grinder).step;
-}
-function estMicron(clicks, rate, step = 1) {
-  if (clicks == null || !rate) return null;
-  const c = clicks * rate;
-  const half = (rate * step) / 2;
-  const unit = rate * step >= 20 ? 10 : 1;
-  return { center: Math.round(c), min: Math.round((c - half) / unit) * unit, max: Math.round((c + half) / unit) * unit };
-}
-function micronText(r) {
-  const { umMin: a, umMax: b } = r;
-  if (a != null && b != null) return a === b ? `${a} μm` : `${a}~${b} μm`;
-  if (a != null || b != null) return `${a ?? b} μm`;
-  return '';
-}
+const stepFor = (r) => grinderStep(r?.grinder);
 function grindText(r) {
-  const parts = [];
-  if (r.clicks != null) parts.push(`${fmtClicks(r.clicks, stepFor(r))}클릭`);
-  if (micronText(r)) parts.push(micronText(r));
-  return parts.join(' · ');
+  return r.clicks != null ? `${fmtClicks(r.clicks, stepFor(r))}클릭` : '';
+}
+function serveBadge(r) {
+  const ice = r?.serve === 'ice';
+  return `<span class="serve ${ice ? 'ice' : 'hot'}">${ice ? 'ICE' : 'HOT'}</span>`;
 }
 function stars(n) {
   n = n || 0;
@@ -248,7 +218,7 @@ function renderRecipes() {
     return `
     <button class="card" data-open-recipe="${r.id}">
       <div>
-        <div class="eyebrow">${esc(r.dripper || '드리퍼 미지정')}</div>
+        <div class="eyebrow">${serveBadge(r)}${esc(r.dripper || '드리퍼 미지정')}</div>
         <div class="card-title">${esc(r.title)}</div>
         ${b ? `<div class="meta">${esc(beanLabel(b))}</div>` : ''}
       </div>
@@ -305,7 +275,8 @@ function renderJournals() {
 function journalCard(j) {
   const { b, r } = journalView(j);
   const recipeBits = r ? [
-    r.dripper, r.dose != null && `${r.dose}g`, r.water != null && `${r.water}g`, ratio(r.dose, r.water),
+    r.serve === 'ice' ? 'ICE' : 'HOT', r.dripper, r.dose != null && `${r.dose}g`, r.water != null && `${r.water}g`,
+    r.serve === 'ice' && r.ice != null && `얼음 ${r.ice}g`, ratio(r.dose, r.water),
     r.temp != null && `${r.temp}°C`, r.time, [r.grinder, grindText(r)].filter(Boolean).join(' '),
   ].filter(Boolean) : [];
   return `
@@ -333,7 +304,9 @@ function journalCard(j) {
 /* ---------- 공통: 모달 ---------- */
 $$('dialog').forEach((d) => {
   d.addEventListener('click', (e) => {
-    if (e.target === d || e.target.closest('[data-close]')) d.close();
+    // data-keep-open 이 붙은 창(레시피 작성/수정)은 바깥을 눌러도 닫히지 않음 — 취소/✕ 버튼으로만 닫힘
+    const backdrop = e.target === d && !('keepOpen' in d.dataset);
+    if (backdrop || e.target.closest('[data-close]')) d.close();
   });
 });
 function fillSelects(form) {
@@ -419,7 +392,7 @@ function paintOrigin() {
     `<button type="button" class="${p === process ? 'on' : ''}" data-process="${p}">${p}</button>`).join('');
 }
 const VARIETIES = ['에어룸', '게이샤', '버번', '카투라', '카투아이', 'SL28', 'SL34', '티피카', '파카마라', '74110', '핑크 버번', '시드라'];
-const PROCESSES = ['워시드', '내추럴', '허니', '무산소 발효', '카보닉 매서레이션', '세미 워시드', '웻 헐드'];
+const PROCESSES = ['워시드', '내추럴', '허니', '무산소 발효'];
 const splitList = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 // 품종은 블렌드가 있어 여러 개 선택(쉼표로 구분), 가공방식은 하나만
 $('#varietySuggest').addEventListener('click', (e) => {
@@ -490,21 +463,162 @@ const recipeDialog = $('#recipeDialog');
 const recipeForm = $('#recipeForm');
 let recipeEditing = null;
 
+/* 시간 입력: − / + 버튼(꾹 누르면 연속), ↑↓ 키, 숫자만 쳐도 분:초로 정리 (130 → 1:30, 90 → 1:30) */
+function normTime(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  if (/^\d{3,4}$/.test(s)) return fmtSec(+s.slice(0, -2) * 60 + +s.slice(-2));
+  const sec = toSec(s);
+  return sec == null ? s : fmtSec(sec);
+}
+function timeField(input, stepSec = 5, onChange = () => {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'time-field';
+  input.replaceWith(wrap);
+  const bump = (d) => {
+    const cur = toSec(normTime(input.value)) ?? 0;
+    // 0:43 같은 값도 다음 눈금(0:45)에 맞춰서 이동
+    const next = d > 0 ? Math.floor(cur / stepSec) * stepSec + stepSec : Math.ceil(cur / stepSec) * stepSec - stepSec;
+    input.value = fmtSec(Math.max(0, next));
+    onChange();
+  };
+  const btn = (txt, d, label) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = d < 0 ? 'tf-minus' : 'tf-plus';
+    b.textContent = txt;
+    b.setAttribute('aria-label', label);
+    let hold, rep;
+    const stop = () => { clearTimeout(hold); clearInterval(rep); };
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      bump(d);
+      hold = setTimeout(() => (rep = setInterval(() => bump(d), 90)), 400);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+    b.addEventListener('click', (e) => { if (e.detail === 0) bump(d); }); // 키보드(Enter/Space)로 누른 경우
+    return b;
+  };
+  // input을 먼저 둬야 label을 눌렀을 때 버튼이 아니라 입력칸이 선택됨 (보이는 순서는 CSS order)
+  wrap.append(input, btn('−', -1, `${stepSec}초 빼기`), btn('+', 1, `${stepSec}초 더하기`));
+  input.inputMode = 'numeric';
+  input.autocomplete = 'off';
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      bump(e.key === 'ArrowUp' ? 1 : -1);
+    }
+  });
+  input.addEventListener('change', () => { input.value = normTime(input.value); onChange(); });
+  input.addEventListener('input', onChange);
+  return wrap;
+}
+timeField(recipeForm.elements.time, 5);
+
+/* 스위치(침지식 밸브 드리퍼): 단계마다 밸브를 닫기 / 열기 기록 */
+const isSwitch = (dripper) => /스위치|switch/i.test(dripper || '');
+const VALVE_TEXT = { close: '닫기', open: '열기' };
+function setValve(btn, v) {
+  v = VALVE_TEXT[v] ? v : '';
+  btn.dataset.valve = v;
+  btn.textContent = v ? VALVE_TEXT[v] : '스위치 –';
+}
+function paintSwitchMode() {
+  $('#stepRows').classList.toggle('switch-mode', isSwitch(recipeForm.elements.dripper.value));
+}
+recipeForm.elements.dripper.addEventListener('input', paintSwitchMode);
+
+/* 푸어 단계: 손잡이(⠿)를 끌어서 순서 변경, 손잡이에 포커스 후 ↑↓ 키로도 이동 */
 function stepRow(s = {}) {
   const row = document.createElement('div');
   row.className = 'step-row';
   row.innerHTML = `
+    <button type="button" class="drag" aria-label="끌어서 순서 바꾸기 (↑↓ 키)" title="끌어서 순서 바꾸기"><span class="n"></span><span class="grip">⠿</span></button>
     <input data-k="t" placeholder="0:00" value="${esc(s.t ?? '')}" aria-label="시작 시간" />
-    <input data-k="w" type="number" inputmode="decimal" placeholder="누적 g" value="${esc(s.w ?? '')}" aria-label="누적 물양" />
+    <input data-k="w" type="number" step="5" min="0" inputmode="numeric" placeholder="누적 g" value="${esc(s.w ?? '')}" aria-label="누적 물양" />
+    <button type="button" class="valve" data-k="valve" aria-label="스위치 동작 (누를 때마다 바뀜)" title="누를 때마다 – → 닫기 → 열기"></button>
     <input data-k="note" placeholder="메모 (뜸들이기 등)" value="${esc(s.note ?? '')}" aria-label="메모" />
     <button type="button" class="x" aria-label="단계 삭제">✕</button>`;
-  $('.x', row).addEventListener('click', () => row.remove());
+  timeField($('[data-k="t"]', row), 5, paintSteps);
+  const vb = $('.valve', row);
+  setValve(vb, s.valve);
+  vb.addEventListener('click', () => {
+    const order = ['', 'close', 'open'];
+    setValve(vb, order[(order.indexOf(vb.dataset.valve) + 1) % order.length]);
+  });
+  $('.x', row).addEventListener('click', () => { row.remove(); paintSteps(); });
+  // 물양은 5g 단위 (직접 입력한 값도 가장 가까운 5g으로 맞춤)
+  $('[data-k="w"]', row).addEventListener('change', (e) => {
+    if (e.target.value !== '') e.target.value = roundStep(num(e.target.value), 5);
+  });
+  enableDrag(row);
   return row;
+}
+function enableDrag(row) {
+  const h = $('.drag', row);
+  h.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const list = row.parentElement;
+    h.setPointerCapture(e.pointerId);
+    row.classList.add('dragging');
+    list.classList.add('sorting');
+    const move = (ev) => {
+      const others = [...list.children].filter((r) => r !== row);
+      const before = others.find((r) => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+      if (before) { if (row.nextElementSibling !== before) list.insertBefore(row, before); }
+      else if (list.lastElementChild !== row) list.appendChild(row);
+      // 모달 위/아래 끝에서 끌면 자동 스크롤
+      const body = row.closest('.form-body');
+      if (body) {
+        const b = body.getBoundingClientRect();
+        if (ev.clientY < b.top + 40) body.scrollTop -= 12;
+        else if (ev.clientY > b.bottom - 40) body.scrollTop += 12;
+      }
+    };
+    const end = () => {
+      row.classList.remove('dragging');
+      list.classList.remove('sorting');
+      h.removeEventListener('pointermove', move);
+      h.removeEventListener('pointerup', end);
+      h.removeEventListener('pointercancel', end);
+      paintSteps();
+    };
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', end);
+    h.addEventListener('pointercancel', end);
+  });
+  h.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' && row.previousElementSibling) row.previousElementSibling.before(row);
+    else if (e.key === 'ArrowDown' && row.nextElementSibling) row.nextElementSibling.after(row);
+    else return;
+    e.preventDefault();
+    h.focus();
+    paintSteps();
+  });
+}
+/* 번호를 다시 매기고, 앞 단계보다 시간이 빠른 칸은 표시 */
+function paintSteps() {
+  let prev = -1;
+  $$('#stepRows .step-row').forEach((row, i) => {
+    $('.n', row).textContent = i + 1;
+    const t = toSec($('[data-k="t"]', row).value);
+    const bad = t != null && t < prev;
+    const tf = $('.time-field', row);
+    tf.classList.toggle('warn', bad);
+    tf.title = bad ? '앞 단계보다 시간이 빨라요' : '';
+    if (t != null) prev = t;
+  });
 }
 $('#addStep').addEventListener('click', () => {
   const rows = $('#stepRows');
-  rows.appendChild(stepRow());
-  rows.lastElementChild.querySelector('input').focus();
+  // 새 단계는 마지막 단계 + 30초로 미리 채움 (첫 단계는 0:00)
+  const times = $$('[data-k="t"]', rows).map((i) => toSec(i.value)).filter((t) => t != null);
+  const t = times.length ? fmtSec(Math.max(...times) + 30) : '0:00';
+  rows.appendChild(stepRow({ t }));
+  paintSteps();
+  rows.lastElementChild.querySelector('[data-k="w"]').focus();
 });
 function updateRatio() {
   const f = recipeForm.elements;
@@ -513,51 +627,41 @@ function updateRatio() {
 recipeForm.elements.dose.addEventListener('input', updateRatio);
 recipeForm.elements.water.addEventListener('input', updateRatio);
 
-/* 분쇄도: 클릭 → μm 자동 계산 (직접 고친 값은 덮어쓰지 않음) */
-let umTouched = false;
-let rateTouched = false;
-let stepTouched = false;
-recipeForm.elements.clickStep.innerHTML = CLICK_STEPS.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+/* 아이스 / 핫 */
+let serveVal = 'hot';
+function paintServe() {
+  $$('#serveSeg button').forEach((b) => b.classList.toggle('on', b.dataset.serve === serveVal));
+  $('#iceField').hidden = serveVal !== 'ice';
+}
+$('#serveSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-serve]');
+  if (!b) return;
+  serveVal = b.dataset.serve;
+  paintServe();
+  if (serveVal === 'ice') recipeForm.elements.ice.focus();
+});
+
+// 얼음양은 10g 단위 (직접 입력한 값도 가장 가까운 10g으로 맞춤)
+recipeForm.elements.ice.addEventListener('change', (e) => {
+  if (e.target.value !== '') e.target.value = roundStep(num(e.target.value), 10);
+});
+
+/* 분쇄도: 그라인더에 따라 클릭 단위(정수 / 소수 1자리) 자동 */
 function updateGrind() {
   const f = recipeForm.elements;
-  const info = grinderInfo(f.grinder.value);
-  if (!rateTouched) f.umPerClick.value = info.rate ?? '';
-  if (!stepTouched) f.clickStep.value = info.step;
-  const step = +f.clickStep.value || 1;
+  const step = grinderStep(f.grinder.value);
   f.clicks.step = step;
-  f.clicks.placeholder = step < 1 ? (6.3).toFixed(decimals(step)) : '24';
-  const rate = num(f.umPerClick.value);
-  const clicks = num(f.clicks.value);
-  const est = estMicron(clicks, rate, step);
-  if (!umTouched) {
-    f.umMin.value = est?.min ?? '';
-    f.umMax.value = est?.max ?? '';
-  }
-  const hint = $('#grindHint');
-  if (est) hint.textContent = `${step < 1 ? '1.0' : '1클릭'} ≈ ${rate}μm → ${fmtClicks(clicks, step)}클릭 ≈ ${est.center}μm${umTouched ? ' (μm 범위는 직접 입력한 값 유지)' : ''}`;
-  else if (!rate) hint.textContent = '그라인더의 μm/클릭 값을 넣으면 클릭 수로 μm를 자동 계산해요. 직접 입력해도 돼요.';
-  else hint.textContent = '클릭 수를 넣으면 μm를 자동 계산해요.';
+  f.clicks.placeholder = step < 1 ? '6.3' : '24';
+  $('#clickUnit').textContent = step < 1 ? '(0.1 단위)' : '';
 }
-['grinder', 'clicks'].forEach((k) => recipeForm.elements[k].addEventListener('input', updateGrind));
-recipeForm.elements.umPerClick.addEventListener('input', () => { rateTouched = true; updateGrind(); });
-recipeForm.elements.clickStep.addEventListener('change', () => {
-  stepTouched = true;
+function roundClicks() {
   const f = recipeForm.elements;
-  const step = +f.clickStep.value || 1;
+  const step = grinderStep(f.grinder.value);
   if (f.clicks.value !== '') f.clicks.value = fmtClicks(roundStep(num(f.clicks.value), step), step);
-  updateGrind();
-});
-recipeForm.elements.clicks.addEventListener('change', () => {
-  const f = recipeForm.elements;
-  const step = +f.clickStep.value || 1;
-  if (f.clicks.value !== '') f.clicks.value = fmtClicks(roundStep(num(f.clicks.value), step), step);
-  updateGrind();
-});
-['umMin', 'umMax'].forEach((k) => recipeForm.elements[k].addEventListener('input', () => {
-  const f = recipeForm.elements;
-  umTouched = f.umMin.value !== '' || f.umMax.value !== '';
-  updateGrind();
-}));
+}
+recipeForm.elements.grinder.addEventListener('input', updateGrind);
+recipeForm.elements.grinder.addEventListener('change', roundClicks);
+recipeForm.elements.clicks.addEventListener('change', roundClicks);
 
 function openRecipe(id) {
   const r = id ? findRecipe(id) : null;
@@ -566,15 +670,13 @@ function openRecipe(id) {
   fillSelects(recipeForm);
   $('[data-title]', recipeForm).textContent = r ? '레시피 수정' : '새 레시피';
   const f = recipeForm.elements;
-  if (r) ['title', 'beanId', 'dripper', 'dose', 'water', 'time', 'temp', 'grinder', 'clicks', 'umPerClick', 'umMin', 'umMax', 'memo'].forEach((k) => (f[k].value = r[k] ?? ''));
-  $('#stepRows').replaceChildren(...(r?.steps || []).map(stepRow));
-  const info = grinderInfo(r?.grinder);
-  rateTouched = r?.umPerClick != null && r.umPerClick !== info.rate;
-  stepTouched = r?.clickStep != null && r.clickStep !== info.step;
-  if (r) f.clickStep.value = stepFor(r);
+  if (r) ['title', 'beanId', 'dripper', 'dose', 'water', 'ice', 'time', 'temp', 'grinder', 'clicks', 'memo'].forEach((k) => (f[k].value = r[k] ?? ''));
+  serveVal = r?.serve || 'hot';
+  paintServe();
+  $('#stepRows').replaceChildren(...(r?.steps || []).map((s) => stepRow(s)));
+  paintSteps();
+  paintSwitchMode();
   if (r?.clicks != null) f.clicks.value = fmtClicks(r.clicks, stepFor(r));
-  const est = estMicron(r?.clicks, rateFor(r?.grinder, r?.umPerClick), stepFor(r));
-  umTouched = (r?.umMin != null || r?.umMax != null) && !(est && est.min === r.umMin && est.max === r.umMax);
   updateRatio();
   updateGrind();
   recipeDialog.showModal();
@@ -582,29 +684,26 @@ function openRecipe(id) {
 recipeForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const f = recipeForm.elements;
-  const steps = $$('#stepRows .step-row').map((row) => ({
-    t: $('[data-k="t"]', row).value.trim(),
-    w: num($('[data-k="w"]', row).value),
-    note: $('[data-k="note"]', row).value.trim(),
-  })).filter((s) => s.t || s.w != null || s.note)
-    .sort((a, b) => (toSec(a.t) ?? 1e9) - (toSec(b.t) ?? 1e9));
+  const sw = isSwitch(f.dripper.value);
+  const steps = $$('#stepRows .step-row').map((row) => {
+    const s = {
+      t: normTime($('[data-k="t"]', row).value),
+      w: roundStep(num($('[data-k="w"]', row).value), 5),
+      note: $('[data-k="note"]', row).value.trim(),
+    };
+    const v = $('[data-k="valve"]', row).dataset.valve;
+    if (sw && v) s.valve = v; // 스위치가 아닌 드리퍼면 밸브 기록은 저장하지 않음
+    return s;
+  }).filter((s) => s.w != null || s.note || s.valve); // 시간만 자동으로 채워진 빈 단계는 버림 · 순서는 사용자가 정한 그대로 저장
   const data = {
-    title: f.title.value.trim(), beanId: f.beanId.value || null, dripper: f.dripper.value.trim(),
-    dose: num(f.dose.value), water: num(f.water.value), time: f.time.value.trim(), temp: num(f.temp.value),
-    grinder: f.grinder.value.trim(), clickStep: +f.clickStep.value || 1,
-    clicks: roundStep(num(f.clicks.value), +f.clickStep.value || 1), umPerClick: num(f.umPerClick.value),
-    umMin: num(f.umMin.value), umMax: num(f.umMax.value),
+    title: f.title.value.trim(), serve: serveVal, ice: serveVal === 'ice' ? roundStep(num(f.ice.value), 10) : null,
+    beanId: f.beanId.value || null, dripper: f.dripper.value.trim(),
+    dose: num(f.dose.value), water: num(f.water.value), time: normTime(f.time.value), temp: num(f.temp.value),
+    grinder: f.grinder.value.trim(), clicks: roundStep(num(f.clicks.value), grinderStep(f.grinder.value)),
     steps, memo: f.memo.value.trim(),
   };
-  if (data.umMin != null && data.umMax != null && data.umMin > data.umMax) [data.umMin, data.umMax] = [data.umMax, data.umMin];
-  // 직접 바꾼 μm/클릭·클릭 단위는 그라인더 이름으로 기억해 다음에 자동 적용
-  if (data.grinder && (rateTouched || stepTouched)) {
-    const saved = { ...db.grinders[data.grinder] };
-    if (rateTouched && data.umPerClick) saved.rate = data.umPerClick;
-    if (stepTouched) saved.step = data.clickStep;
-    db.grinders[data.grinder] = saved;
-  }
-  if (recipeEditing) delete findRecipe(recipeEditing).micro;
+  // 이전 버전의 μm·클릭 단위 값 정리
+  if (recipeEditing) ['micro', 'clickStep', 'umPerClick', 'umMin', 'umMax'].forEach((k) => delete findRecipe(recipeEditing)[k]);
   if (recipeEditing) Object.assign(findRecipe(recipeEditing), data);
   else db.recipes.push({ id: uid(), createdAt: Date.now(), ...data });
   save(); renderAll(); recipeDialog.close();
@@ -906,13 +1005,14 @@ function renderRecipeView() {
   const total = toSec(r.time);
   $('#rvContent').innerHTML = `
     <div>
-      <div class="rv-eyebrow">${esc(r.dripper || 'BREW RECIPE')}</div>
+      <div class="rv-eyebrow">${serveBadge(r)}${esc(r.dripper || 'BREW RECIPE')}</div>
       <div class="rv-title">${esc(r.title)}</div>
       ${b ? `<div class="rv-bean">${esc(beanLabel(b))}${[b.origin, b.process].filter(Boolean).length ? ' — ' + esc([b.origin, b.process, b.roast != null && ROASTS[b.roast]].filter(Boolean).join(' · ')) : ''}</div>` : ''}
     </div>
     <div class="rv-stats">
       <div class="rv-stat"><small>원두</small><b>${r.dose ?? '–'}<span>g</span></b></div>
-      <div class="rv-stat"><small>물</small><b>${r.water ?? '–'}<span>g</span></b></div>
+      <div class="rv-stat"><small>물</small><b>${r.water ?? '–'}<span>g</span></b>
+        ${r.serve === 'ice' && r.ice != null ? `<div class="sub2">+ 얼음 ${r.ice}g</div>` : ''}</div>
       <div class="rv-stat hl"><small>비율</small><b>${ratio(r.dose, r.water) ?? '–'}</b></div>
       <div class="rv-stat"><small>물 온도</small><b>${r.temp ?? '–'}<span>°C</span></b></div>
       <div class="rv-stat"><small>추출 시간</small><b>${esc(r.time || '–')}</b></div>
@@ -933,24 +1033,23 @@ function renderRecipeView() {
       <div class="rv-step" data-step="${i}">
         <span class="t">${esc(s.t || '')}</span>
         <span class="w">${s.w != null ? `${s.w}g` : ''}</span>
-        <span class="n">${esc(s.note || '')}</span>
+        <span class="n">${s.valve ? `<b class="valve-tag ${s.valve}">스위치 ${VALVE_TEXT[s.valve]}</b>` : ''}${esc(s.note || '')}</span>
       </div>`).join('')}</div>` : ''}
     ${r.memo ? `<div class="rv-memo"><h3>메모</h3><p>${esc(r.memo)}</p></div>` : ''}`;
   $('#rvStart').addEventListener('click', toggleTimer);
   $('#rvReset').addEventListener('click', () => { resetTimer(); paintTimer(); });
   paintTimer();
 }
-/* 전체화면 분쇄도 카드: 누르면 μm 보기 + 수정 */
+/* 전체화면 분쇄도 카드: 누르면 클릭 수정 */
 function grindStatView(r) {
   return `<small>분쇄도 <em>눌러서 수정</em></small><b>${fmtClicks(r.clicks, stepFor(r))}<span>클릭</span></b>
-    <div class="sub2">${esc(r.grinder || '그라인더 미지정')}</div>
-    ${micronText(r) ? `<div class="um">${micronText(r)}</div>` : ''}`;
+    <div class="sub2">${esc(r.grinder || '그라인더 미지정')}</div>`;
 }
 let grindDraft = null;
 function openGrindEdit() {
   const r = findRecipe(currentRecipe);
   if (!r || grindDraft) return;
-  grindDraft = { clicks: r.clicks ?? 0, umMin: r.umMin, umMax: r.umMax, rate: rateFor(r.grinder, r.umPerClick), step: stepFor(r) };
+  grindDraft = { clicks: r.clicks ?? 0, step: stepFor(r) };
   const el = $('#grindStat');
   el.classList.add('editing');
   el.innerHTML = `
@@ -961,28 +1060,12 @@ function openGrindEdit() {
       <button type="button" data-ge="1" aria-label="한 단계 굵게">+</button>
       <span class="ge-unit">클릭</span>
     </div>
-    <div class="ge-um" id="geUm"></div>
-    <div class="range-in">
-      <input type="number" min="0" id="geMin" aria-label="최소 μm" /><span>~</span>
-      <input type="number" min="0" id="geMax" aria-label="최대 μm" /><span>μm</span>
-    </div>
     <div class="ge-btns">
       <button type="button" data-ge="cancel">취소</button>
       <button type="button" data-ge="save" class="go">저장</button>
     </div>`;
-  paintGrindEdit(true);
+  $('#geClicks').value = fmtClicks(grindDraft.clicks, grindDraft.step);
   $('#geClicks').focus();
-}
-function paintGrindEdit(fillRange, typing = false) {
-  const d = grindDraft;
-  const est = estMicron(d.clicks, d.rate, d.step);
-  if (fillRange && est) { d.umMin = est.min; d.umMax = est.max; }
-  if (!typing) $('#geClicks').value = fmtClicks(d.clicks, d.step);
-  $('#geMin').value = d.umMin ?? '';
-  $('#geMax').value = d.umMax ?? '';
-  $('#geUm').innerHTML = est
-    ? `${fmtClicks(d.clicks, d.step)}클릭 ≈ <b>${est.center} μm</b> <small>(1.0 ≈ ${d.rate}μm)</small>`
-    : `<small>레시피 수정에서 μm/클릭 값을 넣으면 자동 계산돼요</small>`;
 }
 function closeGrindEdit() {
   grindDraft = null;
@@ -1001,20 +1084,12 @@ $('#rvContent').addEventListener('click', (e) => {
   if (act === 'cancel') return closeGrindEdit();
   if (act === 'save') {
     const r = findRecipe(currentRecipe);
-    let [a, b] = [num($('#geMin').value), num($('#geMax').value)];
-    if (a != null && b != null && a > b) [a, b] = [b, a];
-    Object.assign(r, { clicks: roundStep(num($('#geClicks').value), d.step), clickStep: d.step, umMin: a, umMax: b });
+    r.clicks = roundStep(num($('#geClicks').value), d.step);
     save(); renderAll(); closeGrindEdit(); toast('분쇄도를 수정했어요');
     return;
   }
   d.clicks = Math.max(0, roundStep((num($('#geClicks').value) ?? 0) + +act * d.step, d.step));
-  paintGrindEdit(true);
-});
-$('#rvContent').addEventListener('input', (e) => {
-  if (!grindDraft) return;
-  if (e.target.id === 'geClicks') { grindDraft.clicks = num(e.target.value) ?? 0; paintGrindEdit(true, true); }
-  if (e.target.id === 'geMin') grindDraft.umMin = num(e.target.value);
-  if (e.target.id === 'geMax') grindDraft.umMax = num(e.target.value);
+  $('#geClicks').value = fmtClicks(d.clicks, d.step);
 });
 $('#rvContent').addEventListener('keydown', (e) => {
   if (e.target.id === 'grindStat' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openGrindEdit(); }
@@ -1060,7 +1135,7 @@ function paintTimer() {
   });
   const next = steps.slice(cur + 1).find((s) => toSec(s.t) != null);
   const nextEl = $('#rvNext');
-  if (next) nextEl.textContent = `다음 ${fmtSec(toSec(next.t) - sec)} 후 → ${next.w != null ? `${next.w}g까지` : ''} ${next.note || ''}`.trim();
+  if (next) nextEl.textContent = `다음 ${fmtSec(toSec(next.t) - sec)} 후 → ${[next.valve && `스위치 ${VALVE_TEXT[next.valve]}`, next.w != null && `${next.w}g까지`, next.note].filter(Boolean).join(' · ')}`;
   else if (total && sec >= total) nextEl.textContent = '추출 완료! ☕';
   else nextEl.textContent = total ? `완료까지 ${fmtSec(total - sec)}` : '마지막 단계';
 }

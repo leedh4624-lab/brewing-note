@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background: var(--bg);
@@ -168,10 +169,70 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 .segmented button { border: 0; background: transparent; border-radius: 9px; padding: 8px 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .segmented button.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
 
+/* 시간 입력 (− 0:40 +) */
+.time-field {
+  display: flex; align-items: stretch; width: 100%; min-width: 0;
+  border: 1px solid var(--line); background: var(--bg); border-radius: 10px; overflow: hidden;
+}
+.time-field:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.time-field input {
+  order: 2; flex: 1; border: 0; background: transparent; border-radius: 0;
+  text-align: center; font-variant-numeric: tabular-nums; padding-left: 2px; padding-right: 2px;
+}
+.time-field input:focus { outline: 0; }
+.time-field button {
+  flex: 0 0 34px; border: 0; background: var(--surface-2); color: var(--ink);
+  font-size: 17px; font-weight: 700; line-height: 1; padding: 0;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.time-field button:hover { background: var(--accent-soft); }
+.time-field button:active { background: var(--accent); color: var(--accent-ink); }
+.time-field .tf-minus { order: 1; }
+.time-field .tf-plus { order: 3; }
+.time-field.warn { border-color: var(--danger); }
+.time-field.warn input { color: var(--danger); }
+
+/* 푸어 단계 */
 .step-rows { display: flex; flex-direction: column; gap: 8px; }
-.step-row { display: grid; grid-template-columns: 80px 90px 1fr 32px; gap: 6px; align-items: center; }
+.step-row {
+  display: grid; grid-template-columns: 30px 132px 84px 1fr 28px;
+  grid-template-areas: "drag t w note x"; gap: 6px; align-items: center;
+  border-radius: 12px; transition: background .15s, box-shadow .15s;
+}
+.step-row > .drag { grid-area: drag; }
+.step-row > .time-field { grid-area: t; }
+.step-row > [data-k="w"] { grid-area: w; }
+.step-row > [data-k="note"] { grid-area: note; }
+.step-row > .x { grid-area: x; }
 .step-row input { padding: 7px 9px; font-size: 14px; }
+.step-row .time-field input { padding: 7px 2px; }
 .step-row .x { border: 0; background: transparent; color: var(--muted); font-size: 16px; }
+.step-row .drag {
+  align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted); padding: 0;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.step-row .drag:hover, .step-row .drag:focus-visible { background: var(--surface-2); color: var(--ink); }
+.step-row .drag .n { font-size: 12px; font-weight: 700; line-height: 1.1; }
+.step-row .drag .grip { font-size: 15px; line-height: 1; }
+.step-rows.sorting { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.step-rows.sorting .drag { cursor: grabbing; }
+.step-row.dragging { background: var(--accent-soft); box-shadow: var(--shadow); position: relative; z-index: 1; }
+
+/* 스위치 밸브 (드리퍼가 스위치일 때만 보임) */
+.step-row > .valve { grid-area: v; display: none; }
+.step-rows.switch-mode .step-row { grid-template-columns: 30px 132px 84px 72px 1fr 28px; grid-template-areas: "drag t w v note x"; }
+.step-rows.switch-mode .valve { display: block; }
+.valve {
+  height: 100%; min-height: 34px; border: 1px dashed var(--line); border-radius: 10px;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 700; padding: 0 4px; white-space: nowrap;
+}
+.valve[data-valve="close"] { background: var(--accent); border: 1px solid var(--accent); color: var(--accent-ink); }
+.valve[data-valve="open"] { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent); }
+.valve-tag { display: inline-block; font-size: .8em; font-weight: 800; padding: 1px 8px; border-radius: 999px; margin-right: 8px; vertical-align: 1px; }
+.valve-tag.close { background: #8a4b2a; color: #fff; }
+.valve-tag.open { background: #f1e2d4; color: #8a4b2a; box-shadow: inset 0 0 0 1px #8a4b2a; }
+.rv-step.now .valve-tag.close { background: #fff; color: #8a4b2a; }
 
 .stars-input { display: flex; gap: 2px; }
 .stars-input button { border: 0; background: transparent; font-size: 26px; line-height: 1; padding: 4px 2px; color: var(--line); }
@@ -290,7 +351,18 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
   .row-3 { grid-template-columns: 1fr 1fr; }
   .row-3 > :last-child:nth-child(3) { grid-column: 1 / -1; }
   .segmented { grid-template-columns: repeat(3, 1fr); }
-  .step-row { grid-template-columns: 64px 74px 1fr 28px; }
+  .step-row {
+    grid-template-columns: 30px 1fr 1fr 28px;
+    grid-template-areas: "drag t w x" "drag note note x";
+    row-gap: 6px; padding: 6px 0; border-bottom: 1px dashed var(--line); border-radius: 0;
+  }
+  .step-row:last-child { border-bottom: 0; }
+  .step-row.dragging { border-radius: 12px; }
+  .step-rows.switch-mode .step-row {
+    grid-template-columns: 30px 76px 1fr 1fr 28px;
+    grid-template-areas: "drag t t w x" "drag v note note x";
+  }
+  .time-field button { flex-basis: 40px; }
   .rv-stats { grid-template-columns: 1fr 1fr; }
   .rv-step { grid-template-columns: 64px 80px 1fr; font-size: 17px; padding: 12px; }
   .rv-step .n { font-size: 15px; }
@@ -302,22 +374,15 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 }
 
 /* ---------- 분쇄도 (μm) ---------- */
-.range-in { display: flex; align-items: center; gap: 8px; }
-.range-in span { color: var(--muted); font-weight: 600; }
 .grind-hint { font-size: 13px; color: var(--muted); }
 .rv-stat.grind { cursor: pointer; transition: box-shadow .15s; }
 .rv-stat.grind:hover { box-shadow: inset 0 0 0 2px #d9c6b4; }
 .rv-stat.grind small em { font-style: normal; font-weight: 500; font-size: 12px; color: #a8988a; margin-left: 4px; }
 .rv-stat.grind.editing { cursor: default; box-shadow: inset 0 0 0 2px #8a4b2a; }
-.rv-stat .um { display: inline-block; margin-top: 8px; background: #fff; color: #8a4b2a; border-radius: 8px; padding: 3px 10px; font-weight: 800; font-size: 16px; }
 .ge-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .ge-row button { width: 40px; height: 40px; border-radius: 10px; border: 1px solid #e6dbcf; background: #fff; font-size: 20px; font-weight: 700; flex: none; }
 .ge-row input { width: 76px; text-align: center; font-size: 24px; font-weight: 800; padding: 4px; }
 .ge-unit { color: #8a7767; font-weight: 700; }
-.ge-um { color: #8a4b2a; font-size: 16px; margin-bottom: 8px; }
-.ge-um b { font-size: 20px; }
-.ge-um small { color: #8a7767; font-size: 12px; }
-.rv-stat .range-in input { padding: 6px 8px; font-size: 15px; background: #fff; }
 .ge-btns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
 .ge-btns button { border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 700; background: #e6dbcf; color: #2b211b; }
 .ge-btns button.go { background: #8a4b2a; color: #fff; }
@@ -342,3 +407,16 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 .suggest button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .pick { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .row-2.top { align-items: start; }
+
+/* ---------- 아이스 / 핫 ---------- */
+.serve-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--surface-2); padding: 4px; border-radius: 12px; }
+.serve-seg button { border: 0; background: transparent; border-radius: 9px; padding: 8px; font-weight: 800; letter-spacing: .04em; color: var(--muted); }
+.serve-seg button[data-serve="hot"].on { background: #c4532f; color: #fff; }
+.serve-seg button[data-serve="ice"].on { background: #3d7fb0; color: #fff; }
+.serve {
+  display: inline-block; border-radius: 6px; padding: 1px 7px; margin-right: 6px;
+  font-size: 11px; font-weight: 800; letter-spacing: .05em; vertical-align: 1px;
+}
+.serve.hot { background: #f6ddd2; color: #b4482a; }
+.serve.ice { background: #dbe9f4; color: #2f6f9f; }
+.rv-eyebrow .serve { font-size: 13px; padding: 2px 9px; }

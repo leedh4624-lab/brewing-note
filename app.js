@@ -136,13 +136,26 @@ function grinderStep(name) {
 }
 const stepFor = (r) => grinderStep(r?.grinder);
 /* 분쇄도는 범위(clicks ~ clicksMax)로 적을 수 있음. 두 값이 같거나 하나만 있으면 한 값 */
-function normGrind(a, b, step) {
+function normRange(a, b, step) {
   a = roundStep(a, step);
   b = roundStep(b, step);
   if (a == null) [a, b] = [b, null];
   if (a != null && b != null && b < a) [a, b] = [b, a];
   if (b === a) b = null;
-  return { clicks: a, clicksMax: b };
+  return [a, b];
+}
+function normGrind(a, b, step) {
+  const [clicks, clicksMax] = normRange(a, b, step);
+  return { clicks, clicksMax };
+}
+/* 물 온도도 범위(temp ~ tempMax), 1도 단위 */
+function normTemp(a, b) {
+  const [temp, tempMax] = normRange(a, b, 1);
+  return { temp, tempMax };
+}
+function tempText(r) {
+  if (r?.temp == null) return '';
+  return r.tempMax != null && r.tempMax !== r.temp ? `${r.temp}~${r.tempMax}°C` : `${r.temp}°C`;
 }
 function clicksText(r) {
   if (r?.clicks == null) return '–';
@@ -252,7 +265,7 @@ function renderRecipes() {
         <div class="stat"><b>${ratio(r.dose, r.water)?.replace('1 : ', '1:') ?? '–'}</b><small>비율</small></div>
       </div>
       <div class="tags">
-        ${r.temp != null ? `<span class="tag">${r.temp}°C</span>` : ''}
+        ${r.temp != null ? `<span class="tag">${tempText(r)}</span>` : ''}
         ${r.time ? `<span class="tag">${esc(r.time)}</span>` : ''}
         ${r.grinder || grindText(r) ? `<span class="tag">${esc([r.grinder, grindText(r)].filter(Boolean).join(' '))}</span>` : ''}
       </div>
@@ -301,7 +314,7 @@ function journalCard(j) {
   const recipeBits = r ? [
     r.serve === 'ice' ? 'ICE' : 'HOT', r.dripper, r.dose != null && `${r.dose}g`, r.water != null && `${r.water}g`,
     r.serve === 'ice' && r.ice != null && `얼음 ${r.ice}g`, ratio(r.dose, r.water),
-    r.temp != null && `${r.temp}°C`, r.time, [r.grinder, grindText(r)].filter(Boolean).join(' '),
+    r.temp != null && tempText(r), r.time, [r.grinder, grindText(r)].filter(Boolean).join(' '),
   ].filter(Boolean) : [];
   return `
   <div class="jcard">
@@ -690,6 +703,11 @@ recipeForm.elements.grinder.addEventListener('input', updateGrind);
 recipeForm.elements.grinder.addEventListener('change', roundClicks);
 recipeForm.elements.clicks.addEventListener('change', roundClicks);
 recipeForm.elements.clicksMax.addEventListener('change', roundClicks);
+// 물 온도는 1도 단위: 소수를 입력하면 바로 반올림
+['temp', 'tempMax'].forEach((k) => recipeForm.elements[k].addEventListener('change', (e) => {
+  const v = num(e.target.value);
+  if (v != null) e.target.value = Math.round(v);
+}));
 
 function openRecipe(id) {
   const r = id ? findRecipe(id) : null;
@@ -706,6 +724,8 @@ function openRecipe(id) {
   paintSwitchMode();
   if (r?.clicks != null) f.clicks.value = fmtClicks(r.clicks, stepFor(r));
   f.clicksMax.value = r?.clicksMax != null && r.clicksMax !== r.clicks ? fmtClicks(r.clicksMax, stepFor(r)) : '';
+  f.temp.value = r?.temp != null ? Math.round(r.temp) : '';
+  f.tempMax.value = r?.tempMax != null && r.tempMax !== r.temp ? Math.round(r.tempMax) : '';
   updateRatio();
   updateGrind();
   recipeDialog.showModal();
@@ -727,7 +747,7 @@ recipeForm.addEventListener('submit', (e) => {
   const data = {
     title: f.title.value.trim(), serve: serveVal, ice: serveVal === 'ice' ? roundStep(num(f.ice.value), 10) : null,
     beanId: f.beanId.value || null, dripper: f.dripper.value.trim(),
-    dose: num(f.dose.value), water: num(f.water.value), time: normTime(f.time.value), temp: num(f.temp.value),
+    dose: num(f.dose.value), water: num(f.water.value), time: normTime(f.time.value), ...normTemp(num(f.temp.value), num(f.tempMax.value)),
     grinder: f.grinder.value.trim(), ...normGrind(num(f.clicks.value), num(f.clicksMax.value), grinderStep(f.grinder.value)),
     steps, memo: f.memo.value.trim(),
   };
@@ -1051,7 +1071,7 @@ function renderRecipeView() {
       <div class="rv-stat"><small>물</small><b>${r.water ?? '–'}<span>g</span></b>
         ${r.serve === 'ice' && r.ice != null ? `<div class="sub2">+ 얼음 ${r.ice}g</div>` : ''}</div>
       <div class="rv-stat hl"><small>비율</small><b>${ratio(r.dose, r.water) ?? '–'}</b></div>
-      <div class="rv-stat"><small>물 온도</small><b>${r.temp ?? '–'}<span>°C</span></b></div>
+      <div class="rv-stat"><small>물 온도</small><b>${r.temp == null ? '–' : r.tempMax != null && r.tempMax !== r.temp ? `${r.temp}~${r.tempMax}` : r.temp}<span>°C</span></b></div>
       <div class="rv-stat"><small>추출 시간</small><b>${esc(r.time || '–')}</b></div>
       <div class="rv-stat grind" id="grindStat" role="button" tabindex="0" title="눌러서 μm 확인·수정">${grindStatView(r)}</div>
     </div>

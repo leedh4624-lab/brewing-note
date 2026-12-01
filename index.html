@@ -158,7 +158,14 @@
         </div>
         <div class="row-2">
           <label>추출 시간 <input name="time" placeholder="2:30" pattern="\d{1,2}:\d{2}|\d+" title="분:초 (예: 2:30)" /></label>
-          <label>물 온도 (°C) <input name="temp" type="number" step="0.5" inputmode="decimal" placeholder="93" /></label>
+          <div class="label">
+            <span>물 온도 (°C)</span>
+            <div class="click-range">
+              <input name="temp" type="number" step="1" min="0" max="100" inputmode="numeric" placeholder="92" aria-label="물 온도 (부터)" />
+              <span aria-hidden="true">~</span>
+              <input name="tempMax" type="number" step="1" min="0" max="100" inputmode="numeric" placeholder="94" aria-label="물 온도 (까지, 선택)" />
+            </div>
+          </div>
         </div>
         <fieldset>
           <legend>분쇄도</legend>

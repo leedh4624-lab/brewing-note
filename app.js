@@ -213,6 +213,8 @@ function renderAll() {
   renderJournals();
   renderRecipes();
   renderBeans();
+  // 원두 상세가 열려 있으면 (수정·기록 추가·동기화 후) 다시 그림
+  if ($('#beanDetailDialog').open) openBeanDetail(beanDetailId);
 }
 
 function emptyBox(title, desc) {
@@ -224,7 +226,7 @@ function renderBeans() {
     .filter((b) => matches(query.beans, b.roastery, b.name, b.origin, b.farm, b.variety, b.process, b.notes))
     .sort((a, b) => b.createdAt - a.createdAt);
   $('#beanList').innerHTML = list.length ? list.map((b) => `
-    <article class="card">
+    <article class="card clickable" data-open-bean="${b.id}" tabindex="0">
       <div>
         <div class="eyebrow">${esc(b.roastery)}</div>
         <div class="card-title">${esc(b.name || b.origin || '이름 없는 원두')}</div>
@@ -235,6 +237,7 @@ function renderBeans() {
       ${b.roast != null ? `<div class="roast"><div class="roast-bar">${ROASTS.map((_, i) =>
         `<span style="${i <= b.roast ? `background:${roastColor(b.roast)}` : ''}"></span>`).join('')}</div>${ROASTS[b.roast]}</div>` : ''}
       ${b.notes ? `<p class="clamp">${esc(b.notes)}</p>` : ''}
+      ${(() => { const n = beanJournals(b.id).length; return n ? `<div class="meta">☕ 기록 ${n}개</div>` : ''; })()}
       <div class="card-actions">
         <button class="btn small ghost" data-edit-bean="${b.id}">수정</button>
         <button class="btn small ghost danger" data-del-bean="${b.id}">삭제</button>
@@ -940,6 +943,68 @@ journalForm.addEventListener('submit', (e) => {
   toast(journalEditing ? '기록을 수정했어요' : '오늘의 커피를 기록했어요');
 });
 
+/* ---------- 원두 상세 ---------- */
+const beanDetailDialog = $('#beanDetailDialog');
+let beanDetailId = null;
+const beanJournals = (id) => db.journals
+  .filter((j) => j.beanId === id || (!j.beanId && j.beanSnap?.id === id))
+  .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
+
+function openBeanDetail(id) {
+  const b = findBean(id);
+  if (!b) { if (beanDetailDialog.open) beanDetailDialog.close(); return; }
+  beanDetailId = id;
+  const js = beanJournals(id);
+  const recipes = db.recipes.filter((r) => r.beanId === id);
+  const rated = js.filter((j) => j.rating);
+  const avg = rated.length ? (rated.reduce((s, j) => s + j.rating, 0) / rated.length).toFixed(1) : null;
+  const facts = [['국가', b.country], ['산지', b.region], ['농장', b.farm], ['품종', b.variety], ['가공방식', b.process],
+    ['로스팅', b.roast != null ? ROASTS[b.roast] : '']].filter(([, v]) => v);
+  if (!b.country && !b.region && b.origin) facts.unshift(['원산지', b.origin]);
+  $('#beanDetailBody').innerHTML = `
+    <div class="bd-head">
+      <small>${esc(b.roastery || '')}</small>
+      <h3>${esc(b.name || b.origin || '이름 없는 원두')}</h3>
+    </div>
+    ${facts.length ? `<dl class="bd-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
+    ${b.notes ? `<p class="bd-notes">${esc(b.notes)}</p>` : ''}
+    ${recipes.length ? `<section class="bd-sec"><h4>이 원두 레시피 ${recipes.length}</h4>
+      <div class="bd-recipes">${recipes.map((r) => `<button type="button" class="bd-recipe" data-bd-recipe="${r.id}">${serveBadge(r)}${esc(r.title)}</button>`).join('')}</div></section>` : ''}
+    <section class="bd-sec">
+      <h4>이전 기록 ${js.length}${avg ? ` <span class="bd-avg">평균 ★ ${avg}</span>` : ''}</h4>
+      ${js.length ? `<div class="bd-logs">${js.map((j) => {
+        const r = findRecipe(j.recipeId) || j.recipeSnap;
+        return `<button type="button" class="bd-log" data-bd-journal="${j.id}">
+          <div class="bd-log-top"><span>${fmtDate(j.date)}</span>${stars(j.rating)}</div>
+          ${r ? `<div class="meta">${esc([r.title, r.dripper, tempText(r), grindText(r)].filter(Boolean).join(' · '))}</div>` : ''}
+          ${j.notes?.length ? `<div class="chips">${j.notes.map((n) => chip(n)).join('')}</div>` : ''}
+          ${j.feature ? `<p class="clamp">${esc(j.feature)}</p>` : ''}
+        </button>`;
+      }).join('')}</div>` : `<p class="meta">아직 이 원두로 남긴 기록이 없어요.</p>`}
+    </section>`;
+  if (!beanDetailDialog.open) beanDetailDialog.showModal();
+}
+$('#beanDetailBody').addEventListener('click', (e) => {
+  const jid = e.target.closest('[data-bd-journal]')?.dataset.bdJournal;
+  if (jid) return openDetail(jid);
+  const rid = e.target.closest('[data-bd-recipe]')?.dataset.bdRecipe;
+  if (rid) { beanDetailDialog.close(); openRecipeView(rid); }
+});
+$('#bdEdit').addEventListener('click', () => openBean(beanDetailId));
+$('#bdJournal').addEventListener('click', () => openJournal(null, { beanId: beanDetailId }));
+$('#bdDelete').addEventListener('click', () => deleteBean(beanDetailId));
+
+function deleteBean(id) {
+  const used = db.recipes.filter((r) => r.beanId === id).length;
+  return ask(`이 원두를 삭제할까요?${used ? `\n이 원두를 쓰는 레시피 ${used}개는 '원두 미지정'이 돼요.` : ''}`, '삭제').then((ok) => {
+    if (!ok) return;
+    db.beans = db.beans.filter((b) => b.id !== id);
+    db.recipes.forEach((r) => { if (r.beanId === id) r.beanId = null; });
+    save(); renderAll(); toast('원두를 삭제했어요');
+    if (beanDetailDialog.open) beanDetailDialog.close();
+  });
+}
+
 /* ---------- 일기 상세 ---------- */
 const detailDialog = $('#detailDialog');
 let detailId = null;
@@ -1086,17 +1151,42 @@ function renderRecipeView() {
         <button id="rvReset">리셋</button>
       </div>
     </div>
-    ${r.steps?.length ? `<div class="rv-steps"><h3>푸어 단계</h3>${r.steps.map((s, i) => `
-      <div class="rv-step" data-step="${i}">
-        <span class="t">${esc(s.t || '')}</span>
-        <span class="w">${s.w != null ? `${s.w}g` : ''}</span>
-        <span class="n">${s.valve ? `<b class="valve-tag ${s.valve}">스위치 ${VALVE_TEXT[s.valve]}</b>` : ''}${esc(s.note || '')}</span>
+    ${r.steps?.length ? `<div class="rv-steps"><h3>푸어 단계 <small>단계를 누르면 누적 물양이 보여요</small></h3>${stepInfo(r).map((x, i) => `
+      <div class="rv-step" data-step="${i}" role="button" tabindex="0" aria-expanded="false">
+        <span class="t">${esc(x.s.t || '')}</span>
+        <span class="w">${x.pour != null ? `${x.pour}g` : ''}</span>
+        <span class="n">${x.s.valve ? `<b class="valve-tag ${x.s.valve}">스위치 ${VALVE_TEXT[x.s.valve]}</b>` : ''}${esc(x.s.note || '')}</span>
+        <div class="rv-more">${x.cum != null ? `누적 물양 <b>${x.cum}g</b>` : '추가 정보 없음'}</div>
       </div>`).join('')}</div>` : ''}
     ${r.memo ? `<div class="rv-memo"><h3>메모</h3><p>${esc(r.memo)}</p></div>` : ''}`;
   $('#rvStart').addEventListener('click', toggleTimer);
   $('#rvReset').addEventListener('click', () => { resetTimer(); paintTimer(); });
+  timer.cur = undefined; // 새로 그린 단계에 다시 자동 펼침 적용
   paintTimer();
 }
+/* 단계별 정보: 저장된 w 는 누적 물양 → 이번 단계에 붓는 양(pour)은 이전 누적과의 차이 */
+function stepInfo(r) {
+  let prev = 0;
+  return (r.steps || []).map((s) => {
+    const cum = s.w ?? null;
+    const pour = cum != null ? (cum >= prev ? Math.round((cum - prev) * 10) / 10 : cum) : null;
+    if (cum != null) prev = cum;
+    return { s, cum, pour };
+  });
+}
+function toggleStepMore(el, open) {
+  open = el.classList.toggle('open', open);
+  el.classList.remove('auto'); // 직접 연 단계는 단계가 넘어가도 열린 채로
+  el.setAttribute('aria-expanded', open);
+}
+$('#rvContent').addEventListener('click', (e) => {
+  const el = e.target.closest('.rv-step');
+  if (el) toggleStepMore(el);
+});
+$('#rvContent').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches?.('.rv-step')) { e.preventDefault(); toggleStepMore(e.target); }
+});
+
 /* 전체화면 분쇄도 카드: 누르면 클릭 수정 */
 function grindStatView(r) {
   return `<small>분쇄도 <em>눌러서 수정</em></small><b>${clicksText(r)}<span>클릭</span></b>
@@ -1189,6 +1279,8 @@ function paintTimer() {
   const steps = r.steps || [];
   if (!steps.length || (sec === 0 && !timer.running)) {
     $$('.rv-step').forEach((el) => el.classList.remove('now', 'done'));
+    $$('.rv-step.auto').forEach((el) => { el.classList.remove('open', 'auto'); el.setAttribute('aria-expanded', false); });
+    timer.cur = undefined;
     return;
   }
   let cur = -1;
@@ -1197,9 +1289,20 @@ function paintTimer() {
     el.classList.toggle('now', i === cur);
     el.classList.toggle('done', i < cur);
   });
-  const next = steps.slice(cur + 1).find((s) => toSec(s.t) != null);
+  // 단계가 넘어가면 다른 단계의 추가 정보는 모두 접고, 현재 단계의 추가 정보(누적 물양)만 펼침
+  if (cur !== timer.cur) {
+    timer.cur = cur;
+    $$('.rv-step').forEach((el, i) => {
+      el.classList.toggle('open', i === cur);
+      el.classList.toggle('auto', i === cur);
+      el.setAttribute('aria-expanded', i === cur);
+    });
+  }
+  const info = stepInfo(r);
+  const ni = info.findIndex((x, i) => i > cur && toSec(x.s.t) != null);
+  const next = ni >= 0 ? info[ni] : null;
   const nextEl = $('#rvNext');
-  if (next) nextEl.textContent = `다음 ${fmtSec(toSec(next.t) - sec)} 후 → ${[next.valve && `스위치 ${VALVE_TEXT[next.valve]}`, next.w != null && `${next.w}g까지`, next.note].filter(Boolean).join(' · ')}`;
+  if (next) nextEl.textContent = `다음 ${fmtSec(toSec(next.s.t) - sec)} 후 → ${[next.s.valve && `스위치 ${VALVE_TEXT[next.s.valve]}`, next.pour != null && `${next.pour}g 붓기 (누적 ${next.cum}g)`, next.s.note].filter(Boolean).join(' · ')}`;
   else if (total && sec >= total) nextEl.textContent = '추출 완료! ☕';
   else nextEl.textContent = total ? `완료까지 ${fmtSec(total - sec)}` : '마지막 단계';
 }
@@ -1224,32 +1327,35 @@ document.addEventListener('fullscreenchange', () => {
 document.addEventListener('keydown', (e) => {
   if (recipeView.hidden || $$('dialog').some((d) => d.open)) return;
   if (e.key === 'Escape' && !document.fullscreenElement) closeRecipeView();
-  if (e.key === ' ' && e.target === document.body) { e.preventDefault(); toggleTimer(); }
+  // 스페이스바: 시작 / 일시정지 (글자 입력 중이거나 분쇄도 카드를 누른 경우는 제외)
+  if (e.key === ' ' && !e.defaultPrevented && !e.target.closest?.('input, textarea, select, [contenteditable], #grindStat')) {
+    e.preventDefault(); // 포커스된 버튼이 함께 눌리지 않도록
+    if (!e.repeat) toggleTimer();
+  }
+});
+// 일부 브라우저는 스페이스를 뗄 때 포커스된 버튼을 누르므로 그것도 막음
+document.addEventListener('keyup', (e) => {
+  if (recipeView.hidden || e.key !== ' ' || $$('dialog').some((d) => d.open)) return;
+  if (e.target.closest?.('button') && !e.target.closest('#grindStat')) e.preventDefault();
 });
 
 /* ---------- 목록 클릭 위임 ---------- */
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-new],[data-edit-bean],[data-del-bean],[data-open-recipe],[data-open-journal]');
+  const t = e.target.closest('[data-new],[data-edit-bean],[data-del-bean],[data-open-bean],[data-open-recipe],[data-open-journal]');
   if (!t) return;
   const d = t.dataset;
   if (d.new === 'bean') openBean();
   else if (d.new === 'recipe') openRecipe();
   else if (d.new === 'journal') openJournal();
   else if (d.editBean) openBean(d.editBean);
-  else if (d.delBean) {
-    const used = db.recipes.filter((r) => r.beanId === d.delBean).length;
-    ask(`이 원두를 삭제할까요?${used ? `\n이 원두를 쓰는 레시피 ${used}개는 '원두 미지정'이 돼요.` : ''}`, '삭제').then((ok) => {
-      if (!ok) return;
-      db.beans = db.beans.filter((b) => b.id !== d.delBean);
-      db.recipes.forEach((r) => { if (r.beanId === d.delBean) r.beanId = null; });
-      save(); renderAll(); toast('원두를 삭제했어요');
-    });
-  }
+  else if (d.delBean) deleteBean(d.delBean);
+  else if (d.openBean) openBeanDetail(d.openBean);
   else if (d.openRecipe) openRecipeView(d.openRecipe);
   else if (d.openJournal) openDetail(d.openJournal);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches?.('[data-open-journal]')) openDetail(e.target.dataset.openJournal);
+  if (e.key === 'Enter' && e.target.matches?.('[data-open-bean]')) openBeanDetail(e.target.dataset.openBean);
 });
 
 /* ---------- 백업 / 불러오기 ---------- */

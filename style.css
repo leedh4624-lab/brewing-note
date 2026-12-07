@@ -288,6 +288,12 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 .dots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .dots button { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; height: 30px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .dots button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* 맛 체크: 5가지를 가로로 나란히, 각각 아래에서 위로 채우는 막대 */
+.taste-inputs.meter { grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.meter .taste-row { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 6px; text-align: center; }
+.meter .dots { display: flex; flex-direction: column-reverse; gap: 3px; }
+.meter .dots button { height: 22px; border-radius: 6px; font-size: 11px; }
+.meter .dots button.fill { background: var(--accent-soft); border-color: var(--accent-soft); color: var(--accent); }
 
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch {
@@ -308,12 +314,26 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 .rv-bar-right { display: flex; gap: 6px; flex-wrap: wrap; }
 .rv-btn { border: 1px solid #e6dbcf; background: transparent; color: #5a4636; border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 600; }
 .rv-btn:hover { color: #2b211b; border-color: #8a7767; }
-.rv-content { max-width: 1000px; width: 100%; margin: 0 auto; padding: 24px 20px 60px; display: flex; flex-direction: column; gap: 28px; }
+.rv-content { max-width: 1680px; width: 100%; margin: 0 auto; padding: 4px 20px 40px; display: flex; flex-direction: column; gap: 14px; }
+.rv-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; row-gap: 2px; }
 .rv-eyebrow { color: #8a4b2a; font-weight: 700; letter-spacing: .04em; font-size: 14px; }
-.rv-title { font-size: clamp(32px, 6vw, 56px); font-weight: 800; letter-spacing: -.04em; line-height: 1.1; margin-top: 6px; }
-.rv-bean { color: #8a7767; font-size: 17px; margin-top: 10px; }
+.rv-title { font-size: clamp(24px, 3vw, 34px); font-weight: 800; letter-spacing: -.04em; line-height: 1.15; }
+.rv-bean { color: #8a7767; font-size: 15px; }
+
+/* 3단 화면: 왼쪽(정보·기록) | 가운데(단계) | 오른쪽(타이머·메모) */
+.rv-grid { display: flex; flex-direction: column; gap: 16px; }
+.rv-col { display: contents; }
+.rv-panel { background: #fffdf9; border: 1px solid #ece2d6; border-radius: 20px; padding: 16px; min-width: 0; }
+.rv-panel > h3 { font-size: 15px; color: #8a7767; margin-bottom: 10px; }
+.rv-stats-panel { order: 1; padding: 0; border: 0; background: transparent; }
+.rv-steps { order: 2; }
+.rv-memo { order: 3; }
+.rv-log { order: 4; }
+.jf-taste-notes, .jf-side { display: flex; flex-direction: column; gap: 14px; }
+.rv-empty { color: #a8988a; font-size: 15px; }
+.rv-key-hint { width: 100%; font-size: 12px; color: #a8988a; }
 .rv-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.rv-stat { background: #f1e9df; border-radius: 18px; padding: 18px 20px; }
+.rv-stat { background: #f1e9df; border-radius: 18px; padding: 18px 20px; min-width: 0; }
 .rv-stat small { display: block; color: #8a7767; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .rv-stat b { font-size: clamp(30px, 5vw, 48px); letter-spacing: -.03em; line-height: 1.1; font-weight: 800; }
 .rv-stat b span { font-size: .5em; color: #8a7767; margin-left: 3px; font-weight: 700; }
@@ -332,6 +352,13 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 .rv-timer-btns button.go { background: #8a4b2a; color: #fff; }
 
 .rv-steps h3, .rv-memo h3 { font-size: 15px; color: #8a7767; margin-bottom: 10px; }
+/* 레시피 화면 안의 기록 폼 */
+.rv-log #journalForm { min-height: auto; }
+.rv-log .modal-head, .rv-log .jf-cancel { display: none; }
+.rv-log .form-body { padding: 0; overflow: visible; gap: 12px; }
+.rv-log .modal-foot { position: sticky; bottom: -16px; margin: 6px -16px -16px; padding: 12px 16px; background: #fffdf9; border-top: 1px solid #ece2d6; }
+.rv-log .modal-foot .btn { flex: 1; }
+.rv-log .wheel { max-width: 380px; }
 .rv-step { display: grid; grid-template-columns: 90px 110px 1fr; gap: 12px; align-items: baseline; padding: 14px 24px; border-radius: 999px; font-size: 20px; transform-origin: center; transition: background .25s, transform .25s, box-shadow .25s, opacity .25s; }
 .rv-step + .rv-step { margin-top: 6px; }
 .rv-step { cursor: pointer; }
@@ -346,11 +373,43 @@ legend { font-size: 13px; font-weight: 700; padding: 0 6px; }
 .rv-step .w { font-weight: 800; }
 .rv-step .n { color: #5a4636; font-size: 17px; }
 /* 현재 단계: 동그란 타원 띠 + 살짝 확대 */
-.rv-step.now { background: transparent; transform: scale(1.04); box-shadow: inset 0 0 0 2px #8a4b2a; position: relative; z-index: 1; }
-.rv-steps { padding-inline: 12px; }
+.rv-step.now { background: linear-gradient(90deg, rgba(138, 75, 42, .10) var(--p, 0%), transparent var(--p, 0%)); transform: scale(1.04); box-shadow: inset 0 0 0 2px #8a4b2a; position: relative; z-index: 1; }
+.rv-count:not(:empty) { margin-left: 10px; color: #8a4b2a; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rv-steps .rv-timer { margin-bottom: 14px; }
+.rv-step-list { padding: 6px 18px; margin-inline: -8px; }
+.rv-step.now { transform: scale(1.03); }
 .rv-step.now .t { color: #8a4b2a; }
 .rv-step.done { opacity: .4; }
 .rv-memo p { font-size: 18px; color: #5a4636; white-space: pre-wrap; }
+
+/* 넓은 화면(태블릿 가로 이상): 3단, 화면 높이에 맞추고 칸마다 따로 스크롤 */
+@media (min-width: 900px) {
+  .recipe-view { overflow: hidden; }
+  .rv-content { flex: 1; min-height: 0; padding-bottom: 16px; }
+  .rv-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr; }
+  .rv-col { display: flex; flex-direction: column; gap: 14px; min-height: 0; min-width: 0; }
+  .rv-log, .rv-memo { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  /* 가운데 칸: 타이머는 위에 고정, 단계 목록만 스크롤. 메모는 아래에 내용만큼 */
+  .rv-steps { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .rv-step-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  .rv-mid .rv-memo { flex: 0 1 auto; max-height: 32%; }
+  .rv-timer .rv-clock { font-size: clamp(48px, 5vw, 80px); min-width: 0; }
+  .rv-timer .rv-timer-info { min-width: 160px; }
+  .rv-timer .rv-next { font-size: 16px; }
+  /* 3단 → 2단이 되어 왼쪽 칸이 넓어짐: 맛과 컵노트를 나란히 */
+  .rv-log .jf-taste-notes { display: grid; grid-template-columns: minmax(200px, .8fr) 1fr; gap: 12px; align-items: start; }
+  /* 컵노트(휠) 옆 칸: 레시피 · 원두 · 맛을 위에서부터 차례로 */
+  .rv-log .jf-side .jf-links { grid-template-columns: 1fr; gap: 10px; }
+  .rv-stats { gap: 8px; }
+  .rv-stat { padding: 10px 12px; border-radius: 14px; }
+  .rv-stat small { font-size: 12px; margin-bottom: 2px; }
+  .rv-stat b { font-size: clamp(20px, 2.1vw, 34px); }
+  .rv-stat .sub2 { font-size: 12px; }
+  .rv-stat.grind small em { display: none; }
+  .rv-stat.grind.editing { grid-column: 1 / -1; }
+  .rv-step { grid-template-columns: 3.2em 3.6em 1fr; font-size: 18px; padding: 10px 16px; gap: 10px; }
+  .rv-step .n { font-size: 15px; }
+}
 
 /* ---------- 내보내기용 일기 카드 (라이트 고정) ---------- */
 .export-stage { position: fixed; left: -10000px; top: 0; width: 720px; }

@@ -787,6 +787,7 @@ $('#tasteInputs').addEventListener('click', (e) => {
   jState.taste[k] = jState.taste[k] === +b.dataset.v ? 0 : +b.dataset.v;
   paintJournalInputs();
 });
+$('#tasteInputs').classList.add('meter');
 $('#swatches').innerHTML = NOTE_COLORS.map(([c, label]) =>
   `<button type="button" class="swatch" data-color="${c}" style="background:${c}" title="${label}" aria-label="${label}"></button>`).join('') +
   '<span class="swatch-label" id="swatchLabel"></span>';
@@ -825,7 +826,10 @@ function paintJournalInputs() {
   $$('#ratingInput button').forEach((b) => b.classList.toggle('on', +b.dataset.star <= jState.rating));
   $$('#tasteInputs .dots').forEach((row) => {
     const v = jState.taste[row.dataset.taste] || 0;
-    $$('button', row).forEach((b) => b.classList.toggle('on', +b.dataset.v === v));
+    $$('button', row).forEach((b) => {
+      b.classList.toggle('on', +b.dataset.v === v);
+      b.classList.toggle('fill', +b.dataset.v < v); // 막대처럼 아래쪽을 채움
+    });
   });
   $$('#swatches .swatch').forEach((s) => s.classList.toggle('on', s.dataset.color === jState.color));
   $('#swatchLabel').textContent = NOTE_COLORS.find(([c]) => c === jState.color)?.[1] || '';
@@ -898,6 +902,18 @@ $('#flavorWheel').addEventListener('click', (e) => {
 });
 
 function openJournal(id, preset = {}) {
+  // 레시피 화면에 들어가 있던 폼이면 창으로 되돌려 놓고 엶
+  if (journalForm.parentElement !== journalDialog) journalDialog.append(journalForm);
+  fillJournalForm(id, preset);
+  journalDialog.showModal();
+}
+// 레시피 화면의 기록 칸이 비어 있으면 true
+function journalDraftEmpty() {
+  const f = journalForm.elements;
+  return !jState.rating && !Object.values(jState.taste).some(Boolean) && !jState.notes.length
+    && !f.feature.value.trim() && !f.feedback.value.trim() && !$('#noteText').value.trim();
+}
+function fillJournalForm(id, preset = {}) {
   const j = id ? db.journals.find((x) => x.id === id) : null;
   journalEditing = j?.id || null;
   journalForm.reset();
@@ -916,7 +932,6 @@ function openJournal(id, preset = {}) {
     color: jState.color,
   };
   paintJournalInputs();
-  journalDialog.showModal();
 }
 journalForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -941,6 +956,12 @@ journalForm.addEventListener('submit', (e) => {
   save(); renderAll(); journalDialog.close();
   if (journalEditing && detailDialog.open) openDetail(journalEditing);
   toast(journalEditing ? '기록을 수정했어요' : '오늘의 커피를 기록했어요');
+  // 레시피 화면에서 저장했으면 다음 기록을 위해 칸을 비움
+  if (journalForm.closest('#recipeView')) resetInlineLog();
+});
+// 창에서 쓰던 폼을 닫으면, 레시피 화면이 열려 있을 때 다시 그 화면으로 가져옴
+journalDialog.addEventListener('close', () => {
+  if (!recipeView.hidden && $('#rvLogHost')) mountInlineLog(true);
 });
 
 /* ---------- 원두 상세 ---------- */
@@ -1106,6 +1127,7 @@ let timer = { start: 0, elapsed: 0, running: false, tick: null };
 
 function openRecipeView(id) {
   currentRecipe = id;
+  logFor = null;
   resetTimer();
   renderRecipeView();
   recipeView.hidden = false;
@@ -1118,7 +1140,30 @@ function closeRecipeView() {
   recipeView.hidden = true;
   document.body.style.overflow = '';
   currentRecipe = null;
+  logFor = null;
+  journalDialog.append(journalForm); // 기록 폼은 원래 창으로 돌려놓음
 }
+// 작성 중인 기록이 있으면 한 번 물어보고 닫음
+async function tryCloseRecipeView() {
+  if (journalForm.closest('#recipeView') && !journalDraftEmpty()
+    && !(await ask('작성 중인 기록이 있어요.\n저장하지 않고 닫을까요?', '닫기'))) return;
+  closeRecipeView();
+}
+
+/* 왼쪽 아래 기록 칸: 일기 폼을 그대로 옮겨 와서 씀 */
+let logFor = null;
+function resetInlineLog() {
+  const r = findRecipe(currentRecipe);
+  fillJournalForm(null, { recipeId: r?.id, beanId: r?.beanId && findBean(r.beanId) ? r.beanId : '' });
+  logFor = currentRecipe;
+}
+function mountInlineLog(reset = false) {
+  const host = $('#rvLogHost');
+  if (!host) return;
+  host.append(journalForm);
+  if (reset || logFor !== currentRecipe) resetInlineLog(); // 같은 레시피를 다시 그릴 때는 쓰던 내용 유지
+}
+
 function renderRecipeView() {
   const r = findRecipe(currentRecipe);
   if (!r) return closeRecipeView();
@@ -1126,41 +1171,62 @@ function renderRecipeView() {
   const b = findBean(r.beanId);
   const total = toSec(r.time);
   $('#rvContent').innerHTML = `
-    <div>
+    <div class="rv-head">
       <div class="rv-eyebrow">${serveBadge(r)}${esc(r.dripper || 'BREW RECIPE')}</div>
       <div class="rv-title">${esc(r.title)}</div>
       ${b ? `<div class="rv-bean">${esc(beanLabel(b))}${[b.origin, b.process].filter(Boolean).length ? ' — ' + esc([b.origin, b.process, b.roast != null && ROASTS[b.roast]].filter(Boolean).join(' · ')) : ''}</div>` : ''}
     </div>
-    <div class="rv-stats">
-      <div class="rv-stat"><small>원두</small><b>${r.dose ?? '–'}<span>g</span></b></div>
-      <div class="rv-stat"><small>물</small><b>${r.water ?? '–'}<span>g</span></b>
-        ${r.serve === 'ice' && r.ice != null ? `<div class="sub2">+ 얼음 ${r.ice}g</div>` : ''}</div>
-      <div class="rv-stat hl"><small>비율</small><b>${ratio(r.dose, r.water) ?? '–'}</b></div>
-      <div class="rv-stat"><small>물 온도</small><b>${r.temp == null ? '–' : r.tempMax != null && r.tempMax !== r.temp ? `${r.temp}~${r.tempMax}` : r.temp}<span>°C</span></b></div>
-      <div class="rv-stat"><small>추출 시간</small><b>${esc(r.time || '–')}</b></div>
-      <div class="rv-stat grind" id="grindStat" role="button" tabindex="0" title="눌러서 μm 확인·수정">${grindStatView(r)}</div>
-    </div>
-    <div class="rv-timer">
-      <div class="rv-clock" id="rvClock">0:00</div>
-      <div class="rv-timer-info">
-        <div class="rv-next" id="rvNext">${r.steps?.length ? '시작을 누르면 단계를 안내해요' : '브루잉 타이머'}</div>
-        ${total ? `<div class="rv-progress"><i id="rvProg"></i></div>` : ''}
+    <div class="rv-grid">
+      <div class="rv-col rv-left">
+        <section class="rv-panel rv-stats-panel">
+          <div class="rv-stats">
+            <div class="rv-stat"><small>원두</small><b>${r.dose ?? '–'}<span>g</span></b></div>
+            <div class="rv-stat"><small>물</small><b>${r.water ?? '–'}<span>g</span></b>
+              ${r.serve === 'ice' && r.ice != null ? `<div class="sub2">+ 얼음 ${r.ice}g</div>` : ''}</div>
+            <div class="rv-stat hl"><small>비율</small><b>${ratio(r.dose, r.water) ?? '–'}</b></div>
+            <div class="rv-stat"><small>물 온도</small><b>${r.temp == null ? '–' : r.tempMax != null && r.tempMax !== r.temp ? `${r.temp}~${r.tempMax}` : r.temp}<span>°C</span></b></div>
+            <div class="rv-stat"><small>추출 시간</small><b>${esc(r.time || '–')}</b></div>
+            <div class="rv-stat grind" id="grindStat" role="button" tabindex="0" title="눌러서 클릭 수정">${grindStatView(r)}</div>
+          </div>
+        </section>
+        <section class="rv-panel rv-log">
+          <h3>Log 남기기</h3>
+          <div id="rvLogHost"></div>
+        </section>
       </div>
-      <div class="rv-timer-btns">
-        <button class="go" id="rvStart">시작</button>
-        <button id="rvReset">리셋</button>
+      <div class="rv-col rv-mid">
+        <section class="rv-panel rv-steps">
+          <div class="rv-timer">
+            <div class="rv-clock" id="rvClock">0:00</div>
+            <div class="rv-timer-info">
+              <div class="rv-next" id="rvNext">${r.steps?.length ? '시작을 누르면 단계를 안내해요' : '브루잉 타이머'}</div>
+              ${total ? `<div class="rv-progress"><i id="rvProg"></i></div>` : ''}
+            </div>
+            <div class="rv-timer-btns">
+              <button class="go" id="rvStart">시작</button>
+              <button id="rvReset">리셋</button>
+            </div>
+          </div>
+          <h3>푸어 단계 <small>누르면 누적 물양 · 스페이스바로 시작/정지</small></h3>
+          <div class="rv-step-list">
+          ${r.steps?.length ? stepInfo(r).map((x, i) => `
+          <div class="rv-step" data-step="${i}" role="button" tabindex="0" aria-expanded="false">
+            <span class="t">${esc(x.s.t || '')}</span>
+            <span class="w">${x.pour != null ? `${x.pour}g` : ''}</span>
+            <span class="n">${x.s.valve ? `<b class="valve-tag ${x.s.valve}">스위치 ${VALVE_TEXT[x.s.valve]}</b>` : ''}${esc(x.s.note || '')}</span>
+            <div class="rv-more">${x.cum != null ? `누적 물양 <b>${x.cum}g</b>` : ''}<span class="rv-count"></span></div>
+          </div>`).join('') : '<p class="rv-empty">등록된 단계가 없어요. ‘수정’에서 추가할 수 있어요.</p>'}
+          </div>
+        </section>
+        <section class="rv-panel rv-memo">
+          <h3>메모</h3>
+          ${r.memo ? `<p>${esc(r.memo)}</p>` : '<p class="rv-empty">메모가 없어요.</p>'}
+        </section>
       </div>
-    </div>
-    ${r.steps?.length ? `<div class="rv-steps"><h3>푸어 단계 <small>단계를 누르면 누적 물양이 보여요</small></h3>${stepInfo(r).map((x, i) => `
-      <div class="rv-step" data-step="${i}" role="button" tabindex="0" aria-expanded="false">
-        <span class="t">${esc(x.s.t || '')}</span>
-        <span class="w">${x.pour != null ? `${x.pour}g` : ''}</span>
-        <span class="n">${x.s.valve ? `<b class="valve-tag ${x.s.valve}">스위치 ${VALVE_TEXT[x.s.valve]}</b>` : ''}${esc(x.s.note || '')}</span>
-        <div class="rv-more">${x.cum != null ? `누적 물양 <b>${x.cum}g</b>` : '추가 정보 없음'}</div>
-      </div>`).join('')}</div>` : ''}
-    ${r.memo ? `<div class="rv-memo"><h3>메모</h3><p>${esc(r.memo)}</p></div>` : ''}`;
+    </div>`;
   $('#rvStart').addEventListener('click', toggleTimer);
   $('#rvReset').addEventListener('click', () => { resetTimer(); paintTimer(); });
+  if (!journalDialog.open) mountInlineLog();
   timer.cur = undefined; // 새로 그린 단계에 다시 자동 펼침 적용
   paintTimer();
 }
@@ -1297,6 +1363,11 @@ function paintTimer() {
       el.classList.toggle('auto', i === cur);
       el.setAttribute('aria-expanded', i === cur);
     });
+    // 넓은 화면에서 단계 목록이 길면 현재 단계가 보이도록 목록만 스크롤
+    const list = $('.rv-step-list'), curEl = $$('.rv-step')[cur];
+    if (list && curEl && list.scrollHeight > list.clientHeight) {
+      list.scrollTo({ top: curEl.offsetTop - list.offsetTop - 40, behavior: 'smooth' });
+    }
   }
   const info = stepInfo(r);
   const ni = info.findIndex((x, i) => i > cur && toSec(x.s.t) != null);
@@ -1305,13 +1376,25 @@ function paintTimer() {
   if (next) nextEl.textContent = `다음 ${fmtSec(toSec(next.s.t) - sec)} 후 → ${[next.s.valve && `스위치 ${VALVE_TEXT[next.s.valve]}`, next.pour != null && `${next.pour}g 붓기 (누적 ${next.cum}g)`, next.s.note].filter(Boolean).join(' · ')}`;
   else if (total && sec >= total) nextEl.textContent = '추출 완료! ☕';
   else nextEl.textContent = total ? `완료까지 ${fmtSec(total - sec)}` : '마지막 단계';
+
+  // 현재 단계 안에서 초가 흘러감: 남은 시간 + 띠 안쪽이 차오름
+  const t0 = cur >= 0 ? toSec(steps[cur].t) : null;
+  const t1 = next ? toSec(next.s.t) : total && total > (t0 ?? 0) ? total : null;
+  $$('.rv-step').forEach((el, i) => {
+    const count = $('.rv-count', el);
+    if (i !== cur || t0 == null) { if (count) count.textContent = ''; el.style.removeProperty('--p'); return; }
+    if (t1 != null) {
+      const left = Math.max(0, t1 - sec);
+      count.textContent = `${next ? '다음 단계까지' : '완료까지'} ${fmtSec(left)}`;
+      el.style.setProperty('--p', `${Math.min(100, ((sec - t0) / (t1 - t0)) * 100)}%`);
+    } else {
+      count.textContent = `${fmtSec(sec - t0)} 경과`;
+      el.style.removeProperty('--p');
+    }
+  });
 }
-$('#rvClose').addEventListener('click', closeRecipeView);
+$('#rvClose').addEventListener('click', tryCloseRecipeView);
 $('#rvEdit').addEventListener('click', () => openRecipe(currentRecipe));
-$('#rvJournal').addEventListener('click', () => {
-  const r = findRecipe(currentRecipe);
-  openJournal(null, { recipeId: r.id, beanId: r.beanId });
-});
 $('#rvDelete').addEventListener('click', async () => {
   if (!(await ask('이 레시피를 삭제할까요?\n이미 남긴 일기에는 레시피 내용이 그대로 남아요.', '삭제'))) return;
   db.recipes = db.recipes.filter((r) => r.id !== currentRecipe);
@@ -1326,7 +1409,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 document.addEventListener('keydown', (e) => {
   if (recipeView.hidden || $$('dialog').some((d) => d.open)) return;
-  if (e.key === 'Escape' && !document.fullscreenElement) closeRecipeView();
+  if (e.key === 'Escape' && !document.fullscreenElement && !e.target.closest?.('input, textarea, select')) tryCloseRecipeView();
   // 스페이스바: 시작 / 일시정지 (글자 입력 중이거나 분쇄도 카드를 누른 경우는 제외)
   if (e.key === ' ' && !e.defaultPrevented && !e.target.closest?.('input, textarea, select, [contenteditable], #grindStat')) {
     e.preventDefault(); // 포커스된 버튼이 함께 눌리지 않도록

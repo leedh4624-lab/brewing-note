@@ -210,14 +210,17 @@
             <div class="stars-input" id="ratingInput"></div>
           </div>
         </div>
-        <div class="row-2">
-          <label>레시피 <select name="recipeId" data-recipe-select></select></label>
-          <label>원두 <select name="beanId" data-bean-select></select></label>
+        <div class="jf-taste-notes">
+        <div class="jf-side">
+          <div class="row-2 jf-links">
+            <label>레시피 <select name="recipeId" data-recipe-select></select></label>
+            <label>원두 <select name="beanId" data-bean-select></select></label>
+          </div>
+          <fieldset>
+            <legend>맛</legend>
+            <div class="taste-inputs" id="tasteInputs"></div>
+          </fieldset>
         </div>
-        <fieldset>
-          <legend>맛</legend>
-          <div class="taste-inputs" id="tasteInputs"></div>
-        </fieldset>
         <fieldset>
           <legend>컵노트</legend>
           <div class="wheel-wrap" id="flavorWheel"></div>
@@ -229,11 +232,12 @@
           </div>
           <div class="chips" id="noteChips"></div>
         </fieldset>
+        </div>
         <label>특징 <textarea name="feature" rows="2" placeholder="이 커피만의 인상, 질감, 식으면서의 변화"></textarea></label>
         <label>피드백 <textarea name="feedback" rows="2" placeholder="다음에는 이렇게 바꿔보기"></textarea></label>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn ghost" data-close>취소</button>
+        <button type="button" class="btn ghost jf-cancel" data-close>취소</button>
         <button type="submit" class="btn primary">저장</button>
       </div>
     </form>
@@ -281,7 +285,6 @@
     <div class="rv-bar">
       <button class="rv-btn" id="rvClose">← 닫기</button>
       <div class="rv-bar-right">
-        <button class="rv-btn" id="rvJournal">이 레시피로 기록</button>
         <button class="rv-btn" id="rvEdit">수정</button>
         <button class="rv-btn" id="rvDelete">삭제</button>
         <button class="rv-btn" id="rvFull">⛶ 전체화면</button>
